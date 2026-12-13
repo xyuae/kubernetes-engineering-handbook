@@ -42,7 +42,7 @@ A Pod changes twice while a controller worker is busy.
 **Question:** Which queue receives object-change information from the Reflector, and which queue should contain the Pod's `namespace/name` key for reconciliation?
 
 <details>
-<summary>Show answer</summary>
+<summary>Show suggested answer</summary>
 
 **DeltaFIFO** receives the API observation changes for informer processing. The **controller workqueue** receives the Pod's key from an event handler. The controller workqueue can deduplicate multiple notifications for that key while preserving a later reconciliation when another update occurs during processing.
 
@@ -81,7 +81,7 @@ Controller A and Controller B both watch Pods in the same process. They each hav
 **Question:** How many independent local informer caches are necessary for that collection? Do the two controllers need to share the same workqueue?
 
 <details>
-<summary>Show answer</summary>
+<summary>Show suggested answer</summary>
 
 They can use **one shared informer and cache** for the same collection and configuration, while retaining **separate controller workqueues** because their reconciliation responsibilities are different.
 
@@ -130,7 +130,7 @@ A Deployment-like resource changes its desired replica count from 3 to 5 and the
 **Question:** Why is queuing the key preferable to queuing both old object snapshots?
 
 <details>
-<summary>Show answer</summary>
+<summary>Show suggested answer</summary>
 
 The worker can retrieve the latest **available** state and reconcile toward 8, instead of replaying obsolete intermediate desired states. The informer cache can still lag; controllers must tolerate another reconciliation when newer state arrives.
 
