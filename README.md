@@ -10,6 +10,10 @@ Knowing how to operate Kubernetes is different from understanding how its contro
 
 The examples are educational implementations—not production replacements for [client-go](https://github.com/kubernetes/client-go).
 
+## Book roadmap
+
+See [BOOK_PLAN.md](BOOK_PLAN.md) for the intended audience, multi-part chapter outline, coding projects, source-study principles, chapter quality checklist, and publication milestones. The plan is provisional; existing published drafts remain the source of truth for what is available today.
+
 ## Chapters
 
 | Chapter | Topic | Status |
