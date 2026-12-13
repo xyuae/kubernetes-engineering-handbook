@@ -1,6 +1,6 @@
-# 1.1–1.2 Controller Fundamentals and Why Workqueues Exist
+# Controller Fundamentals
 
-## Reconciliation: desired versus observed state
+## 1.1 What Is a Kubernetes Controller?
 
 Kubernetes is declarative: a user submits the state they want, rather than scripting every step required to achieve it.
 
@@ -16,7 +16,7 @@ The process repeats as resources change or failures occur.
 
 **Idempotency matters.** A controller may see the same resource key repeatedly. Retrying should not accidentally provision duplicate infrastructure or apply destructive actions twice.
 
-## Why not reconcile directly inside the event handler?
+## 1.2 Why Do Controllers Need a Workqueue?
 
 Imagine a controller watching thousands of resources. Performing reconciliation synchronously for every update has drawbacks:
 
@@ -28,7 +28,7 @@ Imagine a controller watching thousands of resources. Performing reconciliation 
 
 A workqueue **separates event ingestion from processing**. Event handlers enqueue resource identifiers; workers pull keys and reconcile them.
 
-## Enqueue keys, not object snapshots
+### Enqueue keys, not object snapshots
 
 A common controller pattern is to enqueue `namespace/name`, not the full object. By the time a worker runs, several updates may have occurred.
 
@@ -36,17 +36,17 @@ The worker typically fetches the object using an informer-backed lister (its cac
 
 A queue is **not an event history**. It tracks which resources require attention.
 
-## Level-triggered reasoning
+### Level-triggered reconciliation
 
 Suppose desired replicas change from 3 to 5 and then to 8 before reconciliation starts. The controller can read the latest desired state and converge toward 8; it need not reproduce every intermediate change.
 
-That is why deduplicating keys is usually safe for well-designed reconcilers. It also explains why periodically resyncing or requeuing can be useful when notifications are missed.
+That is why deduplicating keys is usually safe for well-designed reconcilers. Periodic reconciliation or requeueing can also help detect drift when notifications are missed.
 
-## Invariants we will build toward
+### Invariants we will build toward
 
 - A key is queued at most once while pending.
 - A key is processed by at most one worker at a time.
 - An event arriving *during* processing causes the key to be processed again.
 - Shutdown rejects new work while allowing already-enqueued work to drain.
 
-Continue to [the concurrent workqueue](02-concurrent-queue.md).
+Continue to [building the workqueue](02-concurrent-queue.md).
