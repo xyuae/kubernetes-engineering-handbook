@@ -1,10 +1,63 @@
-# 1.3–1.7 From a Concurrent FIFO to a Kubernetes-Style Workqueue
+# 1.3–1.7 From a Basic FIFO to a Kubernetes-Style Workqueue
 
-## Step 1: Protect shared state
+In the previous section, we explained why controllers enqueue resource *keys* instead of reconciling directly inside event handlers. Let's derive a workqueue rather than starting with the finished implementation.
 
-Multiple event handlers may call `Add` while multiple workers call `Get`. A mutex serializes updates to the queue and state maps. A `sync.Cond` lets an idle worker sleep rather than spin when no work is available.
+## Step 1: Start with the smallest possible FIFO
 
-Always wait in a loop:
+FIFO stands for **first in, first out**. If we add `A`, then `B`, then `C`, the queue returns `A` first, followed by `B` and `C`.
+
+We can implement a single-goroutine FIFO in Go with a slice:
+
+```go
+type FIFO struct {
+    items []string
+}
+
+func (q *FIFO) Add(key string) {
+    q.items = append(q.items, key)
+}
+
+func (q *FIFO) Get() (string, bool) {
+    if len(q.items) == 0 {
+        return "", false
+    }
+    key := q.items[0]
+    q.items[0] = "" // Release the reference held by the backing array.
+    q.items = q.items[1:]
+    return key, true
+}
+```
+
+Try it:
+
+```go
+q := &FIFO{}
+q.Add("default/pod-a")
+q.Add("default/pod-b")
+q.Add("default/pod-a")
+
+// FIFO order:
+// default/pod-a
+// default/pod-b
+// default/pod-a
+```
+
+This is a useful starting point, but it is **not safe for concurrent use** and it has no blocking wait or key deduplication.
+
+### What breaks when we use it in a controller?
+
+1. **Data races:** event handlers and workers can mutate the slice concurrently.
+2. **Busy polling:** when the queue is empty, workers would repeatedly ask whether new items have arrived, or sleep and add latency.
+3. **Duplicate work:** three events for the same key create three queue entries, even if only the latest resource state matters.
+4. **Concurrent reconciliation:** with multiple workers, two entries for the same key can be processed simultaneously.
+
+Each limitation motivates one additional mechanism. We will solve them in that order.
+
+## Step 2: Make the queue safe for concurrent workers
+
+Multiple event handlers may call `Add` while multiple workers call `Get`. A `sync.Mutex` protects the queue and state maps. A `sync.Cond` lets an idle worker sleep without busy polling.
+
+A worker waits while the queue is empty:
 
 ```go
 for !q.shuttingDown && len(q.queue) == 0 {
@@ -12,23 +65,31 @@ for !q.shuttingDown && len(q.queue) == 0 {
 }
 ```
 
-`Wait` atomically unlocks the associated mutex while sleeping and locks it again before returning. Notifications do not carry or retain work—the queue itself is the source of truth.
+The loop matters: being notified does not guarantee that work remains available by the time the worker gets the mutex. Another worker may take it first.
 
-## Step 2: Deduplicate with a dirty set
+`Wait` atomically releases the associated mutex while sleeping and reacquires it before returning. Signals do not store work or retain notification history—the queue is the source of truth. If all workers are busy, a signal may wake nobody; the pending key stays safely in the queue.
+
+A producer calls `Signal()` after appending a new key. A worker calling `Get()` skips `Wait()` when the queue is already nonempty.
+
+**Question:** Does locking make this a Kubernetes-ready workqueue? Not yet. It makes the FIFO thread-safe, but duplicates and overlapping reconciliation are still possible.
+
+## Step 3: Deduplicate with a dirty set
 
 Adding the same key repeatedly should not create duplicate pending work. A `dirty` set records whether the key has an outstanding change to reconcile.
 
 `Add(key)`:
 
 1. Reject additions after shutdown.
-2. If already dirty, do nothing.
+2. If already dirty, return.
 3. Mark dirty.
-4. If currently processing, wait for `Done` to requeue it.
+4. If currently processing, leave it for `Done` to requeue.
 5. Otherwise append to the FIFO and signal a sleeper.
 
-## Step 3: Track processing separately
+A hash map gives expected O(1) key membership checks.
 
-`processing` is the set of keys owned by workers. When `Get` pops a key, it removes that key from `dirty` and adds it to `processing`.
+## Step 4: Track processing separately
+
+A second set, `processing`, records the keys currently owned by workers. When `Get` pops a key, it removes that key from `dirty` and adds it to `processing`.
 
 Why clear `dirty` at `Get`? A new update during reconciliation must be distinguishable from the update the worker is currently handling.
 
@@ -41,11 +102,11 @@ When `Done(key)` runs, it removes the key from `processing`. If the key became d
 | Running, no newer event | No | Yes |
 | Running, newer event received | Yes | Yes |
 
-Example: `Add(A)`, `Get()→A`, `Add(A)`, `Done(A)` leaves A queued once more.
+For example, `Add(A)`, `Get() → A`, `Add(A)`, `Done(A)` leaves A queued exactly once more.
 
-## Step 4: Graceful shutdown
+## Step 5: Graceful shutdown
 
-Shutdown closes admission to new work and wakes blocked workers. `Get` returns `shutdown=true` **only when the FIFO is empty**. Existing queued work can still be processed after shutdown has been initiated.
+Shutdown stops admitting new work and wakes blocked workers. `Get` returns `shutdown=true` **only when the FIFO is empty**. Existing queued work can still be processed after shutdown has been initiated.
 
 The simple `ShutDown` here is non-blocking: it does not wait for in-flight processing. A separate blocking drain operation would require tracking active workers and completion.
 
@@ -68,6 +129,9 @@ For `n` distinct outstanding keys: expected O(1) map operations, amortized O(1) 
 
 This educational implementation expects callers to match each successful `Get` with exactly one `Done`. It does not validate misuse, enforce a maximum queue capacity, schedule delayed work or implement failure backoff. Those are future chapter sections.
 
-### Interview exercise
+### Interview exercises
 
-Explain why `dirty` and `processing` cannot be replaced by a single boolean. Then trace the execution of two concurrent workers when `Add(A)` occurs while A is already running.
+1. Why do we need a condition variable when a mutex already protects the queue?
+2. If all workers are busy when `Signal()` is called, is work lost?
+3. Why can't `dirty` and `processing` be replaced by a single boolean?
+4. Trace two concurrent workers when `Add(A)` occurs while A is already running.
