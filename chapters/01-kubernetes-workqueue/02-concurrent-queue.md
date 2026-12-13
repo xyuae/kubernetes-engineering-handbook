@@ -1,8 +1,8 @@
-# 1.3–1.7 From a Basic FIFO to a Kubernetes-Style Workqueue
+# Building a Kubernetes Workqueue
 
 In the previous section, we explained why controllers enqueue resource *keys* instead of reconciling directly inside event handlers. Let's derive a workqueue rather than starting with the finished implementation.
 
-## Step 1: Start with the smallest possible FIFO
+## 1.3 Building a Simple FIFO Queue
 
 FIFO stands for **first in, first out**. If we add `A`, then `B`, then `C`, the queue returns `A` first, followed by `B` and `C`.
 
@@ -53,7 +53,7 @@ This is a useful starting point, but it is **not safe for concurrent use** and i
 
 Each limitation motivates one additional mechanism. We will solve them in that order.
 
-## Step 2: Make the queue safe for concurrent workers
+## 1.4 Making the Queue Thread-Safe
 
 Multiple event handlers may call `Add` while multiple workers call `Get`. A `sync.Mutex` protects the queue and state maps. A `sync.Cond` lets an idle worker sleep without busy polling.
 
@@ -73,7 +73,7 @@ A producer calls `Signal()` after appending a new key. A worker calling `Get()` 
 
 **Question:** Does locking make this a Kubernetes-ready workqueue? Not yet. It makes the FIFO thread-safe, but duplicates and overlapping reconciliation are still possible.
 
-## Step 3: Deduplicate with a dirty set
+## 1.5 Deduplication with a Dirty Set
 
 Adding the same key repeatedly should not create duplicate pending work. A `dirty` set records whether the key has an outstanding change to reconcile.
 
@@ -87,7 +87,7 @@ Adding the same key repeatedly should not create duplicate pending work. A `dirt
 
 A hash map gives expected O(1) key membership checks.
 
-## Step 4: Track processing separately
+## 1.6 Preventing Concurrent Reconciliation
 
 A second set, `processing`, records the keys currently owned by workers. When `Get` pops a key, it removes that key from `dirty` and adds it to `processing`.
 
@@ -104,7 +104,7 @@ When `Done(key)` runs, it removes the key from `processing`. If the key became d
 
 For example, `Add(A)`, `Get() → A`, `Add(A)`, `Done(A)` leaves A queued exactly once more.
 
-## Step 5: Graceful shutdown
+## 1.7 Graceful Shutdown
 
 Shutdown stops admitting new work and wakes blocked workers. `Get` returns `shutdown=true` **only when the FIFO is empty**. Existing queued work can still be processed after shutdown has been initiated.
 
