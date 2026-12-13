@@ -26,6 +26,13 @@ flowchart TD
 
 The production Kubernetes ecosystem has additional components, error handling, queue semantics, and shutdown behavior; we will introduce these as needed.
 
-## Code
+## Code — follow the stages in order
 
-See [the educational implementation](../../examples/workqueue/workqueue.go) and [tests](../../examples/workqueue/workqueue_test.go).
+Start with [Stage 1: FIFO](../../examples/workqueue/stage01_fifo/queue.go) and progress through [Stage 2: concurrency](../../examples/workqueue/stage02_concurrent/queue.go), [Stage 3: deduplication](../../examples/workqueue/stage03_deduplication/queue.go), [Stage 4: exclusive processing](../../examples/workqueue/stage04_processing/queue.go), and [Stage 5: graceful shutdown](../../examples/workqueue/stage05_shutdown/queue.go). Each directory contains runnable tests and is correct for its stated scope. The [consolidated reference](../../examples/workqueue/workqueue.go) is for comparison **after** the stages, not a starting point.
+
+The next stage, delayed scheduling, is being developed in [PR #3](https://github.com/xyuae/kubernetes-engineering-handbook/pull/3) and is not yet available on `main`.
+
+```bash
+go test ./examples/workqueue/...
+go test -race ./examples/workqueue/...
+```
