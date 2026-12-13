@@ -6,6 +6,18 @@ In the previous section, we explained why controllers enqueue resource *keys* in
 
 FIFO stands for **first in, first out**. If we add `A`, then `B`, then `C`, the queue returns `A` first, followed by `B` and `C`.
 
+**Figure 1 — FIFO preserves insertion order, including duplicates.**
+
+```mermaid
+flowchart LR
+    Producer["Add(A), Add(B), Add(A)"] --> A1["A · first"]
+    A1 --> B["B · second"]
+    B --> A2["A · third"]
+    A2 --> Consumer["Get() in FIFO order"]
+```
+
+Each entry is independent: a basic FIFO does not know whether two entries refer to the same Kubernetes resource.
+
 We can implement a single-goroutine FIFO in Go with a slice:
 
 ```go
@@ -57,6 +69,26 @@ Each limitation motivates one additional mechanism. We will solve them in that o
 
 Multiple event handlers may call `Add` while multiple workers call `Get`. A `sync.Mutex` protects the queue and state maps. A `sync.Cond` lets an idle worker sleep without busy polling.
 
+**Figure 2 — Producers, the synchronized queue, and workers.**
+
+```mermaid
+flowchart TB
+    E1["Informer event handler"] -->|"Add(key)"| Q
+    E2["Another event handler"] -->|"Add(key)"| Q
+    subgraph S["Shared state protected by one mutex"]
+        Q["FIFO of pending keys"]
+        C["Condition variable"]
+    end
+    Q -->|"Get(): pop key"| W1["Worker 1"]
+    Q -->|"Get(): pop key"| W2["Worker 2"]
+    C -.->|"Signal(): wake one waiting Get"| W1
+    C -.->|"Signal(): wake one waiting Get"| W2
+    W1 -->|"Reconcile resource"| API["Informer cache / API server"]
+    W2 -->|"Reconcile resource"| API
+```
+
+The dashed arrows represent notifications, **not** delivery of a key. A worker always acquires the mutex and checks the actual queue. A signal does not persist if no worker is waiting.
+
 A worker waits while the queue is empty:
 
 ```go
@@ -85,6 +117,23 @@ Adding the same key repeatedly should not create duplicate pending work. A `dirt
 4. If currently processing, leave it for `Done` to requeue.
 5. Otherwise append to the FIFO and signal a sleeper.
 
+**Figure 3 — How `Add(key)` uses both sets.**
+
+```mermaid
+flowchart TD
+    A["Add(key)"] --> S{"Shutting down?"}
+    S -->|Yes| R["Ignore"]
+    S -->|No| D{"Already dirty?"}
+    D -->|Yes| R
+    D -->|No| M["Mark key dirty"]
+    M --> P{"Currently processing?"}
+    P -->|Yes| H["Do not enqueue yet; Done will handle it"]
+    P -->|No| Q["Append key to FIFO"]
+    Q --> N["Signal a waiting worker"]
+```
+
+Notice that **dirty** answers whether the resource has outstanding work, while **processing** answers whether a worker currently owns it.
+
 A hash map gives expected O(1) key membership checks.
 
 ## 1.6 Preventing Concurrent Reconciliation
@@ -102,11 +151,68 @@ When `Done(key)` runs, it removes the key from `processing`. If the key became d
 | Running, no newer event | No | Yes |
 | Running, newer event received | Yes | Yes |
 
+**Figure 4 — Lifecycle of one key, including an update during reconciliation.**
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Pending: Add(A)
+    Pending --> Pending: Add(A) deduplicated
+    Pending --> Processing: Get() clears dirty
+    Processing --> UpdatedWhileProcessing: Add(A) marks dirty
+    Processing --> Idle: Done(A), no new update
+    UpdatedWhileProcessing --> UpdatedWhileProcessing: Add(A) deduplicated
+    UpdatedWhileProcessing --> Pending: Done(A) requeues once
+```
+
+The state names correspond to the table above: `Pending` means dirty and not processing; `Processing` means processing and not dirty; `UpdatedWhileProcessing` means both dirty and processing. The state diagram describes **one key**; other keys can be reconciled concurrently.
+
+**Figure 5 — A two-worker sequence showing why `Done` must requeue.**
+
+```mermaid
+sequenceDiagram
+    participant E as Event handler
+    participant Q as Workqueue
+    participant W1 as Worker 1
+    participant W2 as Worker 2
+    E->>Q: Add(A)
+    W1->>Q: Get()
+    Q-->>W1: A (processing)
+    E->>Q: Add(A) while A is processing
+    Note over Q: Dirty[A] = true; A is not queued yet
+    W2->>Q: Get()
+    Note over W2: Waits if no other key is pending
+    W1->>Q: Done(A)
+    Note over Q: A is enqueued once, still dirty
+    Q-->>W2: Signal (work may be ready)
+    W2->>Q: Get()
+    Q-->>W2: A (next reconciliation)
+```
+
+`Signal` only wakes a waiter; the worker still must inspect the queue under the mutex. In this example Worker 1 does not immediately call `Get` again, so Worker 2 takes A.
+
 For example, `Add(A)`, `Get() → A`, `Add(A)`, `Done(A)` leaves A queued exactly once more.
 
 ## 1.7 Graceful Shutdown
 
 Shutdown stops admitting new work and wakes blocked workers. `Get` returns `shutdown=true` **only when the FIFO is empty**. Existing queued work can still be processed after shutdown has been initiated.
+
+**Figure 6 — Graceful shutdown drains pending keys.**
+
+```mermaid
+flowchart TD
+    S["ShutDown()"] --> A["Set shuttingDown = true"]
+    A --> B["Broadcast to blocked workers"]
+    B --> G{"Worker calls Get()"}
+    G -->|"Queue has items"| W["Return key, shutdown = false"]
+    W --> D["Reconcile and call Done(key)"]
+    D --> G
+    G -->|"Queue empty"| X["Return shutdown = true"]
+    X --> E["Worker exits"]
+    A --> N["New Add calls are ignored"]
+```
+
+Pending keys are **not cleared** by `ShutDown()`. A worker may still be processing when `ShutDown()` returns; the operation initiates shutdown rather than waiting for every worker to exit.
 
 The simple `ShutDown` here is non-blocking: it does not wait for in-flight processing. A separate blocking drain operation would require tracking active workers and completion.
 
