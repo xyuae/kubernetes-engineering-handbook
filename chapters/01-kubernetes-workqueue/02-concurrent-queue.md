@@ -370,7 +370,45 @@ This educational implementation expects callers to match each successful `Get` w
 
 ### Interview exercises
 
-1. Why do we need a condition variable when a mutex already protects the queue?
-2. If all workers are busy when `Signal()` is called, is work lost?
-3. Why can't `dirty` and `processing` be replaced by a single boolean?
-4. Trace two concurrent workers when `Add(A)` occurs while A is already running.
+Try each question before expanding its suggested answer.
+
+#### 1. Why do we need a condition variable when a mutex already protects the queue?
+
+<details>
+<summary>Show suggested answer</summary>
+
+The mutex makes shared queue operations safe but cannot notify a consumer that an empty queue has become nonempty. Without a condition variable or an equivalent notification mechanism, a worker would have to poll or sleep. `sync.Cond.Wait()` atomically releases the mutex while waiting and reacquires it before returning. The worker tests the queue condition in a loop because being awakened does not guarantee that an item is still available.
+
+</details>
+
+#### 2. If all workers are busy when `Signal()` is called, is work lost?
+
+<details>
+<summary>Show suggested answer</summary>
+
+No. `Signal()` does not retain a notification, but the queue retains the key under the mutex. When a busy worker finishes and calls `Get()`, it sees the nonempty queue and skips `Wait()`. The queue is the source of truth; the signal only wakes consumers that are sleeping.
+
+</details>
+
+#### 3. Why can't `dirty` and `processing` be replaced by a single boolean?
+
+<details>
+<summary>Show suggested answer</summary>
+
+They answer different questions. `dirty` records whether a key has outstanding changes; `processing` records whether a worker currently owns that key. An update during processing requires **both** flags to be true so `Done()` can requeue exactly once without allowing two workers to reconcile the same key simultaneously. A single boolean cannot distinguish all four combinations: idle, pending, processing, and updated during processing.
+
+</details>
+
+#### 4. Trace two concurrent workers when `Add(A)` occurs while A is already running.
+
+<details>
+<summary>Show suggested answer</summary>
+
+1. `Add(A)` marks A dirty and enqueues it.
+2. Worker 1 calls `Get()`: A is removed from the FIFO, removed from `dirty`, and added to `processing`.
+3. Another `Add(A)` marks A dirty again, but does not enqueue it because Worker 1 still owns it.
+4. Worker 2 cannot get A yet. It may process another key or block.
+5. Worker 1 calls `Done(A)`, removes A from `processing`, and appends A to the FIFO **without clearing dirty**.
+6. A worker now retrieves A for another reconciliation. No two workers process A at the same time; either worker might be the next owner.
+
+</details>
