@@ -28,6 +28,36 @@ This is **not** a Kubernetes operations certification guide, a replacement for u
 5. **Interview practice:** Every learner-facing question has its own initially collapsed **Show suggested answer** disclosure, per [AGENTS.md](AGENTS.md).
 6. **Tests that explain behavior:** Include race-detector tests, failure injection, and traceable execution timelines when practical.
 
+## 3.1 Progressive, stage-by-stage source code (required)
+
+**Do not expose the finished implementation at the start of a chapter.** Readers should encounter code in the order they would reasonably derive it:
+
+1. Introduce the smallest valid solution for the assumptions stated at that stage.
+2. Show a concrete limitation or failing scenario that motivates the next capability.
+3. Add only the data structures or synchronization needed to address that limitation.
+4. Demonstrate the change with a focused test and a short before/after explanation.
+5. Repeat until the chapter reaches its full educational reference implementation.
+
+Each major stage must have an **independently runnable code snapshot** and tests under an explicit versioned path. For Chapter 1, the proposed paths are:
+
+```text
+examples/workqueue/
+├── stage01-fifo/             # Single-goroutine, no concurrency guarantee
+├── stage02-concurrent/       # Mutex + condition variable
+├── stage03-deduplication/    # Dirty-key tracking
+├── stage04-processing/       # Exclusive ownership + Done
+├── stage05-shutdown/         # Graceful drain
+├── stage06-delayed/          # Heap-based AddAfter
+├── stage07-rate-limited/     # Backoff + Forget
+└── final/                    # Optional convenience reference
+```
+
+**Stages are learning checkpoints, not broken code:** each stage must be correct for its explicitly stated assumptions and scope. For example, Stage 1 is a valid single-goroutine FIFO; it is *not* advertised as safe for concurrent producers. Tests for future requirements should be introduced when readers encounter that requirement, rather than making earlier stages fail their normal test suites.
+
+**Chapter navigation:** Link each section first to its own stage's source/tests and only then to later-stage or final code. Use a focused change summary or diff to explain what evolved. Avoid linking beginners directly to the final implementation as their primary code example. A final consolidated reference may remain available at the end of a chapter.
+
+**Migration of existing examples:** Do not break existing links to `examples/workqueue/workqueue.go` while reorganizing. Treat the current implementation and pending delayed-scheduler PR as source material for stage snapshots, and migrate links in a reviewed PR with test coverage.
+
 ## 4. Proposed table of contents
 
 ### Part I — Building a Kubernetes controller (core path)
