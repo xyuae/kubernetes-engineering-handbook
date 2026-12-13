@@ -4,7 +4,7 @@ The concurrent workqueue from [Section 1.3–1.7](02-concurrent-queue.md) guaran
 
 When an API call fails transiently, re-enqueuing immediately can create a tight retry loop. A controller needs to defer a key without blocking a worker for the entire delay.
 
-This lesson derives a delayed scheduler from first principles. We will implement it in a subsequent code example.
+This lesson derives a delayed scheduler from first principles. You can follow along with the runnable [delayed scheduler implementation](../../examples/workqueue/delayed.go) and its [concurrency tests](../../examples/workqueue/delayed_test.go).
 
 ## 1.8.1 Start with the API
 
@@ -252,4 +252,39 @@ Under this chapter's chosen policy, normal queued keys are **drained**: workers 
 
 </details>
 
-**Next:** Implement the heap and scheduler, followed by per-key retry counts and exponential backoff.
+## Run the example
+
+The educational implementation extends the concurrent workqueue from the previous lesson. All ordinary queue and delayed-heap state share one mutex, simplifying shutdown admission and avoiding a second lock hierarchy.
+
+- [workqueue.go](../../examples/workqueue/workqueue.go): existing `Add`, `Get`, `Done`, and `ShutDown` plus scheduler lifecycle.
+- [delayed.go](../../examples/workqueue/delayed.go): heap, `AddAfter`, and scheduler loop.
+- [delayed_test.go](../../examples/workqueue/delayed_test.go): earlier deadlines, duplicate keys, wakeups, concurrent producers, and shutdown.
+
+```bash
+go test ./examples/workqueue -v
+go test -race ./examples/workqueue
+```
+
+The queue starts its one scheduler goroutine in `NewWorkQueue()`. Call `ShutDown()` to cancel pending delayed entries, and `WaitForScheduler()` to join the scheduler goroutine. The latter does not wait for reconciliation workers. Ordinary queued keys continue draining according to the original workqueue rules.
+
+### Example usage
+
+```go
+q := workqueue.NewWorkQueue()
+q.AddAfter("gpu-cluster-a", 10*time.Second)
+q.AddAfter("gpu-cluster-b", 3*time.Second)
+q.AddAfter("gpu-cluster-a", 2*time.Second) // Earlier deadline wins.
+
+// Workers concurrently call q.Get(), reconcile(key), and q.Done(key).
+// When terminating:
+q.ShutDown()
+q.WaitForScheduler()
+```
+
+### Apply this to GPU infrastructure
+
+A cluster lifecycle controller might observe a GPU worker node waiting for an infrastructure dependency, then arrange a later reconciliation rather than spinning on repeated API requests. That scenario is **our illustrative use case**, not a claim that NVIDIA's NVKE source uses this exact delayed-heap implementation.
+
+Continue with the [NVKE case study](04-nvke-case-study.md) to inspect public management-plane and nodepool controller directories and relate them to these concepts.
+
+**Next:** Per-key retry counts, exponential backoff, and error-classification strategies.
