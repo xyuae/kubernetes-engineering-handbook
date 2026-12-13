@@ -269,7 +269,7 @@ sequenceDiagram
     W1->>Q: Get()
     Q-->>W1: A (processing)
     E->>Q: Add(A) while A is processing
-    Note over Q: Dirty[A] = true; A is not queued yet
+    Note over Q: Dirty[A] = true, A is not queued yet
     W2->>Q: Get()
     Note over W2: Waits if no other key is pending
     W1->>Q: Done(A)
