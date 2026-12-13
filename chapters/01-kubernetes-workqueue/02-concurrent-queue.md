@@ -29,7 +29,7 @@ Add(A), Add(B), Add(A), Get(), Add(C), Get()
 **Your task:** What values do the two `Get()` calls return? What remains in the FIFO, from front to back?
 
 <details>
-<summary>Show answer and explanation</summary>
+<summary>Show suggested answer</summary>
 
 - First `Get()` returns **A**.
 - Second `Get()` returns **B**.
@@ -131,7 +131,7 @@ Two workers are processing A and B. Neither is waiting in `cond.Wait()`. A produ
 **Your task:** Does C get lost? Does `Signal()` have to wake a worker for C to be processed? What happens when Worker 1 finishes A and calls `Get()`?
 
 <details>
-<summary>Show answer and explanation</summary>
+<summary>Show suggested answer</summary>
 
 - **C is not lost.** Its key is already stored in the FIFO.
 - Since no goroutine is waiting, `Signal()` wakes nobody; signals are **not buffered**.
@@ -183,7 +183,7 @@ Add(A), Add(A), Add(B), Add(A)
 **Your task:** What is the queue's FIFO order? Which keys are dirty? Which keys are processing?
 
 <details>
-<summary>Show answer and explanation</summary>
+<summary>Show suggested answer</summary>
 
 | Queue (front first) | Dirty set | Processing set |
 | --- | --- | --- |
@@ -237,7 +237,7 @@ Add(A) → Get() returns A → Add(A) → Add(A)
 **Your task:** Before `Done(A)`, is A in the FIFO, dirty set, or processing set? What changes immediately after `Done(A)`?
 
 <details>
-<summary>Show answer and explanation</summary>
+<summary>Show suggested answer</summary>
 
 **Before `Done(A)`:**
 
@@ -288,7 +288,7 @@ Worker 1 receives A from `Get()`. While Worker 1 is reconciling A, an event hand
 **Your task:** Can Worker 2 start reconciling A immediately? Which operation allows Worker 2 to receive A? Is Worker 2 guaranteed to be the worker that receives it?
 
 <details>
-<summary>Show answer and explanation</summary>
+<summary>Show suggested answer</summary>
 
 - **No.** While A is in `processing`, `Add(A)` marks it dirty but does not put it in the FIFO.
 - After Worker 1 calls **`Done(A)`**, A is queued again and a waiting worker can be signaled.
@@ -328,7 +328,7 @@ Assume the FIFO contains **[A, B]**, no key is processing, and `ShutDown()` is c
 **Your task:** What sequence of `Get()` return values is possible if one worker keeps processing and calling `Done()`? Will C be accepted? Does `ShutDown()` wait for A and B?
 
 <details>
-<summary>Show answer and explanation</summary>
+<summary>Show suggested answer</summary>
 
 With a single worker, no new events, and no keys re-dirtied during processing:
 
