@@ -176,12 +176,69 @@ A real controller should also consider jitter, permanent versus transient errors
 
 ## Interview questions
 
-1. Why is a map not enough to schedule millions of delayed keys?
-2. Why must a heap's `Swap` implementation update each item's index?
-3. What happens if a producer adds a deadline earlier than the scheduler's current timer?
-4. Why do timer expiry and wakeup notifications both cause a fresh heap inspection?
-5. Why is a channel notification not itself the source of truth?
-6. What is the distinction between a delayed key becoming eligible and a worker actually reconciling it?
-7. How do shutdown semantics differ between already-enqueued work and not-yet-eligible delayed work?
+Try answering each question before expanding its suggested answer. GitHub renders the **Show suggested answer** control as a collapsible section.
+
+### 1. Why is a map not enough to schedule millions of delayed keys?
+
+<details>
+<summary>Show suggested answer</summary>
+
+A map gives expected O(1) lookup for a particular key, but it does not efficiently identify the *earliest* deadline. Scanning every entry to find the next due key takes O(N) each time. A min-heap identifies the earliest deadline in O(1) and inserts/removes items in O(log N). Pairing it with a map gives efficient deduplication and deadline updates by key.
+
+</details>
+
+### 2. Why must a heap's `Swap` implementation update each item's index?
+
+<details>
+<summary>Show suggested answer</summary>
+
+When we shorten an existing key's deadline, the map finds its `*DelayedItem`, and `heap.Fix` needs that item's **current** heap index. Heap operations rearrange elements, so leaving indices unchanged would make `heap.Fix` operate on the wrong position, violating heap ordering. Each swap must update both stored indices; `Push` and `Pop` must also maintain index lifecycle consistently.
+
+</details>
+
+### 3. What happens if a producer adds a deadline earlier than the scheduler's current timer?
+
+<details>
+<summary>Show suggested answer</summary>
+
+The producer updates the heap under its mutex and sends a **non-blocking wakeup** notification. The scheduler stops or replaces the old timer, reacquires the mutex, reads the new minimum and waits for the earlier deadline. If multiple notifications coalesce, correctness is preserved because the heap—not the channel—is authoritative. This prevents the new item from waiting until the old, later deadline.
+
+</details>
+
+### 4. Why do timer expiry and wakeup notifications both cause a fresh heap inspection?
+
+<details>
+<summary>Show suggested answer</summary>
+
+The heap can change after the scheduler computes its delay. A timer firing only says that the *previously observed* time has passed, while a wakeup only says that something may have changed. Both events require rechecking the minimum under the mutex. This also handles the case where both timer and wakeup channels are ready and Go's `select` chooses either one.
+
+</details>
+
+### 5. Why is a channel notification not itself the source of truth?
+
+<details>
+<summary>Show suggested answer</summary>
+
+The wakeup channel is an optimization for waking a sleeping scheduler; its notifications can be coalesced and do not contain a definitive ordered task list. The map and heap store the actual pending keys and deadlines. Similarly, `sync.Cond.Signal()` does not store work: when no worker is asleep, the queue must still retain the key for the next `Get()`.
+
+</details>
+
+### 6. What is the distinction between a delayed key becoming eligible and a worker actually reconciling it?
+
+<details>
+<summary>Show suggested answer</summary>
+
+When its deadline arrives, the scheduler calls `Add(key)`, making the key eligible for the ordinary workqueue. It may be deduplicated with already-pending work, or marked dirty while another worker processes the same key. The worker performs reconciliation only after a successful `Get()`. Thus deadline expiry is **not** a promise that reconciliation starts or finishes at that exact time; worker availability and existing queue state still matter.
+
+</details>
+
+### 7. How do shutdown semantics differ between already-enqueued work and not-yet-eligible delayed work?
+
+<details>
+<summary>Show suggested answer</summary>
+
+Under this chapter's chosen policy, normal queued keys are **drained**: workers can continue calling `Get()` and `Done()` until no pending work remains. Delayed keys whose deadlines have not arrived are **cancelled** when shutdown begins, so shutdown does not wait for long retry timers. Concurrent expiry is resolved using the ordinary `Add()` admission check: if shutdown is already active, it rejects the key. A separate blocking drain mechanism would be needed to wait for all in-flight workers to finish.
+
+</details>
 
 **Next:** Implement the heap and scheduler, followed by per-key retry counts and exponential backoff.
