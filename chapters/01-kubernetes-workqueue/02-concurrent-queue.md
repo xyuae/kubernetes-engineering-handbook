@@ -18,6 +18,27 @@ flowchart LR
 
 Each entry is independent: a basic FIFO does not know whether two entries refer to the same Kubernetes resource.
 
+### Trace the execution 1 — Basic FIFO
+
+Starting from an empty FIFO, execute these operations in order:
+
+```text
+Add(A), Add(B), Add(A), Get(), Add(C), Get()
+```
+
+**Your task:** What values do the two `Get()` calls return? What remains in the FIFO, from front to back?
+
+<details>
+<summary>Show answer and explanation</summary>
+
+- First `Get()` returns **A**.
+- Second `Get()` returns **B**.
+- Remaining FIFO: **[A, C]**.
+
+A basic FIFO preserves every insertion, including duplicate keys. It does not deduplicate resource events.
+
+</details>
+
 We can implement a single-goroutine FIFO in Go with a slice:
 
 ```go
@@ -103,6 +124,23 @@ The loop matters: being notified does not guarantee that work remains available 
 
 A producer calls `Signal()` after appending a new key. A worker calling `Get()` skips `Wait()` when the queue is already nonempty.
 
+### Trace the execution 2 — Signal versus stored work
+
+Two workers are processing A and B. Neither is waiting in `cond.Wait()`. A producer then adds C and calls `Signal()`.
+
+**Your task:** Does C get lost? Does `Signal()` have to wake a worker for C to be processed? What happens when Worker 1 finishes A and calls `Get()`?
+
+<details>
+<summary>Show answer and explanation</summary>
+
+- **C is not lost.** Its key is already stored in the FIFO.
+- Since no goroutine is waiting, `Signal()` wakes nobody; signals are **not buffered**.
+- When Worker 1 calls `Get()`, it sees that the queue is nonempty and immediately retrieves **C** without calling `Wait()`.
+
+The mutex protects shared state. The condition variable only helps idle workers sleep and wake efficiently.
+
+</details>
+
 **Question:** Does locking make this a Kubernetes-ready workqueue? Not yet. It makes the FIFO thread-safe, but duplicates and overlapping reconciliation are still possible.
 
 ## 1.5 Deduplication with a Dirty Set
@@ -133,6 +171,27 @@ flowchart TD
 ```
 
 Notice that **dirty** answers whether the resource has outstanding work, while **processing** answers whether a worker currently owns it.
+
+### Trace the execution 3 — Deduplication
+
+Assume A is not currently processing. Starting with an empty workqueue, call:
+
+```text
+Add(A), Add(A), Add(B), Add(A)
+```
+
+**Your task:** What is the queue's FIFO order? Which keys are dirty? Which keys are processing?
+
+<details>
+<summary>Show answer and explanation</summary>
+
+| Queue (front first) | Dirty set | Processing set |
+| --- | --- | --- |
+| **[A, B]** | **{A, B}** | **{}** |
+
+Only the first `Add(A)` inserts A. Subsequent calls observe that A is already dirty and return without enqueuing it again.
+
+</details>
 
 A hash map gives expected O(1) key membership checks.
 
@@ -167,6 +226,37 @@ stateDiagram-v2
 
 The state names correspond to the table above: `Pending` means dirty and not processing; `Processing` means processing and not dirty; `UpdatedWhileProcessing` means both dirty and processing. The state diagram describes **one key**; other keys can be reconciled concurrently.
 
+### Trace the execution 4 — Follow one key through its states
+
+Start with an empty workqueue and execute:
+
+```text
+Add(A) → Get() returns A → Add(A) → Add(A)
+```
+
+**Your task:** Before `Done(A)`, is A in the FIFO, dirty set, or processing set? What changes immediately after `Done(A)`?
+
+<details>
+<summary>Show answer and explanation</summary>
+
+**Before `Done(A)`:**
+
+| FIFO | Dirty | Processing |
+| --- | --- | --- |
+| [] | {A} | {A} |
+
+The first `Get()` cleared A's original dirty flag and claimed it for processing. The next `Add(A)` marks it dirty again but does not enqueue it while it is processing. The second `Add(A)` is deduplicated.
+
+**After `Done(A)`:**
+
+| FIFO | Dirty | Processing |
+| --- | --- | --- |
+| [A] | {A} | {} |
+
+`Done(A)` releases ownership and puts A back in the FIFO **exactly once**. It must **not** remove A from `dirty`: the pending entry needs that flag until the next `Get()`.
+
+</details>
+
 **Figure 5 — A two-worker sequence showing why `Done` must requeue.**
 
 ```mermaid
@@ -191,6 +281,23 @@ sequenceDiagram
 
 `Signal` only wakes a waiter; the worker still must inspect the queue under the mutex. In this example Worker 1 does not immediately call `Get` again, so Worker 2 takes A.
 
+### Trace the execution 5 — Can two workers process A?
+
+Worker 1 receives A from `Get()`. While Worker 1 is reconciling A, an event handler calls `Add(A)`. Worker 2 is already waiting in `Get()`.
+
+**Your task:** Can Worker 2 start reconciling A immediately? Which operation allows Worker 2 to receive A? Is Worker 2 guaranteed to be the worker that receives it?
+
+<details>
+<summary>Show answer and explanation</summary>
+
+- **No.** While A is in `processing`, `Add(A)` marks it dirty but does not put it in the FIFO.
+- After Worker 1 calls **`Done(A)`**, A is queued again and a waiting worker can be signaled.
+- **No particular worker is guaranteed** to retrieve A. Worker 1 might call `Get()` again before Worker 2 reacquires the mutex.
+
+The guarantee is **at most one worker processes a given key at a time**, not which worker receives it next.
+
+</details>
+
 For example, `Add(A)`, `Get() → A`, `Add(A)`, `Done(A)` leaves A queued exactly once more.
 
 ## 1.7 Graceful Shutdown
@@ -213,6 +320,32 @@ flowchart TD
 ```
 
 Pending keys are **not cleared** by `ShutDown()`. A worker may still be processing when `ShutDown()` returns; the operation initiates shutdown rather than waiting for every worker to exit.
+
+### Trace the execution 6 — Drain on shutdown
+
+Assume the FIFO contains **[A, B]**, no key is processing, and `ShutDown()` is called. A producer then calls `Add(C)`.
+
+**Your task:** What sequence of `Get()` return values is possible if one worker keeps processing and calling `Done()`? Will C be accepted? Does `ShutDown()` wait for A and B?
+
+<details>
+<summary>Show answer and explanation</summary>
+
+With a single worker, no new events, and no keys re-dirtied during processing:
+
+```text
+Get() → ("A", false)
+Done("A")
+Get() → ("B", false)
+Done("B")
+Get() → ("", true)
+```
+
+- **C is rejected** because shutdown has begun.
+- **A and B are drained**, not discarded.
+- `ShutDown()` **does not wait** for the worker to finish. It signals the shutdown state and returns.
+- If multiple workers run, the completion order can differ. If a key was marked dirty before shutdown, `Done()` can still requeue it as outstanding work.
+
+</details>
 
 The simple `ShutDown` here is non-blocking: it does not wait for in-flight processing. A separate blocking drain operation would require tracking active workers and completion.
 
