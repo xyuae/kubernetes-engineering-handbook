@@ -88,7 +88,7 @@ The heap contains A due at `T+10s`. At `T+1s`, a producer requests B at `T+4s`; 
 **Question:** Which key has the earliest deadline, and which call should cause the scheduler to recalculate its timer?
 
 <details>
-<summary>Show answer</summary>
+<summary>Show suggested answer</summary>
 
 A's deadline is updated from `T+10s` to `T+3s`, which is earlier than B's `T+4s`. A becomes the new minimum. Any insertion or update that may move the earliest deadline earlier should notify the scheduler. It is also correct, though less efficient, to notify after every successful heap change.
 
@@ -160,6 +160,17 @@ Delayed work and ordinary queued work have different shutdown semantics in this 
 A straightforward policy is to use the ordinary `Add` admission check as the final authority. If shutdown has begun, the due item is rejected. Do not hold the delayed-heap lock while invoking `Add`.
 
 **Exercise:** Explain how you would prevent the scheduler from starving shutdown when thousands of items are already overdue. Hint: inspect shutdown on each iteration, including the branch that handles expired items.
+
+<details>
+<summary>Show suggested answer</summary>
+
+A scheduler may have a heap full of overdue entries. If its loop repeatedly pops due items and calls `Add` without checking for shutdown, it can keep processing the backlog and delay termination.
+
+Check a shutdown flag or closed stop channel **at the beginning of every loop iteration**, including the fast path for already-expired deadlines, and stop before dispatching additional work when shutdown has begun. Synchronize admission and shutdown state so new `AddAfter` calls cannot sneak in after shutdown. Once the scheduler exits, cancel any delayed items left in its heap; do not wait for their deadlines.
+
+An ordinary workqueue's already-queued keys can still drain through `Get` and `Done`. The scheduler's pending delayed keys have a deliberately different policy: cancel those that were not admitted to the ordinary queue before shutdown.
+
+</details>
 
 ## 1.8.7 From AddAfter to rate-limited retries
 
