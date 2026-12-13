@@ -9,7 +9,8 @@ This chapter builds a small Kubernetes-style queue incrementally in Go. It is a 
 1. [Controller fundamentals](01-controller-fundamentals.md): declarative state, reconciliation, and why workqueues hold keys.
 2. [A concurrent queue](02-concurrent-queue.md): mutexes, condition variables, deduplication, processing ownership, and graceful shutdown.
 3. [Delayed scheduling](03-delayed-workqueue.md): min-heaps, deadline updates, timer wakeups, and shutdown races.
-4. Upcoming: per-key retries, rate limiting, and observability.
+4. [Real-world NVKE case study](04-nvke-case-study.md): inspect NVIDIA's public nodepool reconciler and its delayed retry behavior.
+5. Upcoming: per-key retries, rate limiting, and observability.
 
 ## Architecture
 
@@ -28,4 +29,4 @@ The production Kubernetes ecosystem has additional components, error handling, q
 
 ## Code
 
-See [the educational implementation](../../examples/workqueue/workqueue.go) and [tests](../../examples/workqueue/workqueue_test.go).
+See the [concurrent workqueue](../../examples/workqueue/workqueue.go), [delayed scheduler](../../examples/workqueue/delayed.go), and their [tests](../../examples/workqueue/delayed_test.go). Run `go test ./...` and `go test -race ./...`.
