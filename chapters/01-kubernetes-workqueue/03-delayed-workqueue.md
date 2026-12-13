@@ -1,0 +1,255 @@
+# 1.8 — Building a Delayed Workqueue
+
+The concurrent workqueue from [Section 1.3–1.7](02-concurrent-queue.md) guarantees deduplication and exclusive per-key processing. However, it cannot express a common controller requirement: **retry this resource later**.
+
+When an API call fails transiently, re-enqueuing immediately can create a tight retry loop. A controller needs to defer a key without blocking a worker for the entire delay.
+
+This lesson derives a delayed scheduler from first principles. We will implement it in a subsequent code example.
+
+## 1.8.1 Start with the API
+
+```go
+func (q *WorkQueue) AddAfter(key string, delay time.Duration)
+```
+
+The call should return promptly. The key becomes eligible for the *ordinary* queue no earlier than its deadline, subject to goroutine scheduling and timer precision.
+
+Consider:
+
+```go
+q.AddAfter("A", 10*time.Second)
+q.AddAfter("B", 3*time.Second)
+q.AddAfter("A", 2*time.Second)
+```
+
+If all three calls occur at approximately the same time, A should become eligible after roughly two seconds and B after three. A's original ten-second delayed request is superseded.
+
+**Key distinction:** "eligible" does not mean "reconciled immediately." A worker must still obtain the key from `Get()`.
+
+### Design requirements
+
+- Concurrent producers may call `AddAfter`.
+- Duplicate delayed requests retain the **earliest** deadline.
+- No goroutine is created per delayed item.
+- A scheduler sleeps when nothing is due.
+- A newly submitted earlier deadline wakes the scheduler.
+- Shutdown cancels delayed items that have not yet become eligible.
+- When a deadline expires, the key is submitted through the existing `Add` path, preserving dirty/processing semantics.
+
+## 1.8.2 Why not sleep in a worker?
+
+A naive implementation is:
+
+```go
+func (q *WorkQueue) AddAfter(key string, delay time.Duration) {
+    time.Sleep(delay)
+    q.Add(key)
+}
+```
+
+This blocks the caller. Spawning a goroutine around every sleep avoids blocking the caller but makes each delayed request consume its own timer and goroutine. With many delayed keys, this is unnecessarily expensive and harder to shut down cleanly.
+
+Instead, **one scheduler goroutine** can manage all delayed deadlines.
+
+## 1.8.3 Min-heap plus a hash map
+
+A min-heap keeps the earliest deadline at the root. A hash map allows us to find an existing key without scanning the heap.
+
+```go
+type DelayedItem struct {
+    key      string
+    deadline time.Time
+    index    int
+}
+
+// A heap of pointers to DelayedItem, ordered by deadline.
+type MinHeap []*DelayedItem
+
+// items maps keys to their corresponding heap entries.
+// items map[string]*DelayedItem
+```
+
+The `index` field must be maintained whenever heap elements are swapped. That lets us call `heap.Fix(&h, item.index)` after reducing a deadline.
+
+| Operation | Expected cost |
+| --- | --- |
+| Locate a delayed key in the map | O(1) |
+| Peek at the earliest deadline | O(1) |
+| Insert a new delayed item | O(log N) |
+| Move an existing deadline earlier | O(log N) |
+| Remove the earliest item | O(log N) |
+
+All heap and map mutations must be protected by a mutex. A deadline belonging to an item must not be read without appropriate synchronization while another goroutine may modify it.
+
+### Trace the execution
+
+The heap contains A due at `T+10s`. At `T+1s`, a producer requests B at `T+4s`; at `T+2s`, it requests A at `T+3s`.
+
+**Question:** Which key has the earliest deadline, and which call should cause the scheduler to recalculate its timer?
+
+<details>
+<summary>Show suggested answer</summary>
+
+A's deadline is updated from `T+10s` to `T+3s`, which is earlier than B's `T+4s`. A becomes the new minimum. Any insertion or update that may move the earliest deadline earlier should notify the scheduler. It is also correct, though less efficient, to notify after every successful heap change.
+
+</details>
+
+## 1.8.4 Why sync.Cond alone is not enough
+
+Our basic queue uses `sync.Cond` because a worker can wait indefinitely for new work.
+
+The delayed scheduler must wait for whichever happens first:
+
+1. The earliest deadline expires.
+2. A producer inserts an earlier deadline.
+3. Shutdown begins.
+
+Go's `sync.Cond.Wait()` does not accept a timeout. A `time.Timer` plus notification channels fits this requirement naturally.
+
+```go
+wakeup := make(chan struct{}, 1)
+stop := make(chan struct{})
+```
+
+A buffered `wakeup` channel of capacity one coalesces notifications:
+
+```go
+select {
+case wakeup <- struct{}{}:
+default:
+}
+```
+
+The channel carries **no work item**; it only means "reinspect the heap." The heap and map remain the source of truth.
+
+The stop channel must have a well-defined owner responsible for closing it once. A production implementation also needs coordinated shutdown admission so no producer can schedule new work after shutdown.
+
+## 1.8.5 The scheduler loop
+
+The scheduler repeatedly:
+
+1. Acquires the delayed-heap mutex.
+2. Checks whether shutdown has started.
+3. If the heap is empty, unlocks and waits for `wakeup` or `stop`.
+4. Otherwise reads the current minimum and computes `time.Until(deadline)` while holding the mutex.
+5. If the deadline has arrived, removes that item from the heap and map, unlocks, then submits its key through `Add`.
+6. If the deadline is in the future, unlocks, starts a timer, and waits for the timer, a wakeup, or shutdown.
+7. After either the timer or a wakeup, **restarts the loop and rechecks the heap under the mutex**.
+
+### Why recheck after a timer fires?
+
+Imagine the scheduler previously observed A due at ten seconds. A new B is inserted with an earlier deadline and a wakeup is sent. If the scheduler is delayed until ten seconds, the timer and wakeup may both be ready. Go's `select` does not give priority to one ready case.
+
+Therefore, a timer event is **not permission to process a cached heap pointer without rechecking**. It is simply a reason to examine current shared state again.
+
+### What if all workers are busy?
+
+The scheduler still calls `Add(key)` when a deadline expires. The ordinary queue stores the key regardless of whether `cond.Signal()` wakes any worker. A busy worker discovers the pending key on its next `Get()`.
+
+This is the same separation of *state* and *notification* used in the basic workqueue.
+
+## 1.8.6 Shutdown and the in-flight boundary
+
+Delayed work and ordinary queued work have different shutdown semantics in this design:
+
+- Already-enqueued keys drain through normal `Get/Done` behavior.
+- Delayed requests that have **not yet become eligible** are cancelled.
+- New `AddAfter` calls are rejected after shutdown.
+- A scheduler that has popped a due item but not yet called `Add` must have explicitly defined behavior during a concurrent shutdown.
+
+A straightforward policy is to use the ordinary `Add` admission check as the final authority. If shutdown has begun, the due item is rejected. Do not hold the delayed-heap lock while invoking `Add`.
+
+**Exercise:** Explain how you would prevent the scheduler from starving shutdown when thousands of items are already overdue. Hint: inspect shutdown on each iteration, including the branch that handles expired items.
+
+<details>
+<summary>Show suggested answer</summary>
+
+A scheduler may have a heap full of overdue entries. If its loop repeatedly pops due items and calls `Add` without checking for shutdown, it can keep processing the backlog and delay termination.
+
+Check a shutdown flag or closed stop channel **at the beginning of every loop iteration**, including the fast path for already-expired deadlines, and stop before dispatching additional work when shutdown has begun. Synchronize admission and shutdown state so new `AddAfter` calls cannot sneak in after shutdown. Once the scheduler exits, cancel any delayed items left in its heap; do not wait for their deadlines.
+
+An ordinary workqueue's already-queued keys can still drain through `Get` and `Done`. The scheduler's pending delayed keys have a deliberately different policy: cancel those that were not admitted to the ordinary queue before shutdown.
+
+</details>
+
+## 1.8.7 From AddAfter to rate-limited retries
+
+Once delayed scheduling works, the next extension is per-key exponential backoff:
+
+```go
+func (q *WorkQueue) AddRateLimited(key string)
+func (q *WorkQueue) Forget(key string)
+```
+
+For example, after consecutive failures, retry after 1, 2, 4, 8, 16, 32 and then 60 seconds (capped). `Forget` resets the failure count after a successful reconciliation.
+
+A real controller should also consider jitter, permanent versus transient errors, API-server throttling, and whether a key was updated independently while a retry was delayed. Those trade-offs are the subject of the next lesson.
+
+## Interview questions
+
+Try answering each question before expanding its suggested answer. GitHub renders the **Show suggested answer** control as a collapsible section.
+
+### 1. Why is a map not enough to schedule millions of delayed keys?
+
+<details>
+<summary>Show suggested answer</summary>
+
+A map gives expected O(1) lookup for a particular key, but it does not efficiently identify the *earliest* deadline. Scanning every entry to find the next due key takes O(N) each time. A min-heap identifies the earliest deadline in O(1) and inserts/removes items in O(log N). Pairing it with a map gives efficient deduplication and deadline updates by key.
+
+</details>
+
+### 2. Why must a heap's `Swap` implementation update each item's index?
+
+<details>
+<summary>Show suggested answer</summary>
+
+When we shorten an existing key's deadline, the map finds its `*DelayedItem`, and `heap.Fix` needs that item's **current** heap index. Heap operations rearrange elements, so leaving indices unchanged would make `heap.Fix` operate on the wrong position, violating heap ordering. Each swap must update both stored indices; `Push` and `Pop` must also maintain index lifecycle consistently.
+
+</details>
+
+### 3. What happens if a producer adds a deadline earlier than the scheduler's current timer?
+
+<details>
+<summary>Show suggested answer</summary>
+
+The producer updates the heap under its mutex and sends a **non-blocking wakeup** notification. The scheduler stops or replaces the old timer, reacquires the mutex, reads the new minimum and waits for the earlier deadline. If multiple notifications coalesce, correctness is preserved because the heap—not the channel—is authoritative. This prevents the new item from waiting until the old, later deadline.
+
+</details>
+
+### 4. Why do timer expiry and wakeup notifications both cause a fresh heap inspection?
+
+<details>
+<summary>Show suggested answer</summary>
+
+The heap can change after the scheduler computes its delay. A timer firing only says that the *previously observed* time has passed, while a wakeup only says that something may have changed. Both events require rechecking the minimum under the mutex. This also handles the case where both timer and wakeup channels are ready and Go's `select` chooses either one.
+
+</details>
+
+### 5. Why is a channel notification not itself the source of truth?
+
+<details>
+<summary>Show suggested answer</summary>
+
+The wakeup channel is an optimization for waking a sleeping scheduler; its notifications can be coalesced and do not contain a definitive ordered task list. The map and heap store the actual pending keys and deadlines. Similarly, `sync.Cond.Signal()` does not store work: when no worker is asleep, the queue must still retain the key for the next `Get()`.
+
+</details>
+
+### 6. What is the distinction between a delayed key becoming eligible and a worker actually reconciling it?
+
+<details>
+<summary>Show suggested answer</summary>
+
+When its deadline arrives, the scheduler calls `Add(key)`, making the key eligible for the ordinary workqueue. It may be deduplicated with already-pending work, or marked dirty while another worker processes the same key. The worker performs reconciliation only after a successful `Get()`. Thus deadline expiry is **not** a promise that reconciliation starts or finishes at that exact time; worker availability and existing queue state still matter.
+
+</details>
+
+### 7. How do shutdown semantics differ between already-enqueued work and not-yet-eligible delayed work?
+
+<details>
+<summary>Show suggested answer</summary>
+
+Under this chapter's chosen policy, normal queued keys are **drained**: workers can continue calling `Get()` and `Done()` until no pending work remains. Delayed keys whose deadlines have not arrived are **cancelled** when shutdown begins, so shutdown does not wait for long retry timers. Concurrent expiry is resolved using the ordinary `Add()` admission check: if shutdown is already active, it rejects the key. A separate blocking drain mechanism would be needed to wait for all in-flight workers to finish.
+
+</details>
+
+**Next:** Implement the heap and scheduler, followed by per-key retry counts and exponential backoff.
