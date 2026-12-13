@@ -65,7 +65,7 @@ A cache was built from LIST version `rv-old`. After a disconnect, the client tri
 **Question:** Should it repeatedly retry the same old version, or rebuild its view?
 
 <details>
-<summary>Show answer</summary>
+<summary>Show suggested answer</summary>
 
 It must **re-establish a fresh state**, normally by LIST/relist (or an API-supported equivalent initial-events path), and start observing changes from a suitable new version. Simply retrying an expired version cannot reconstruct events that are no longer available.
 
