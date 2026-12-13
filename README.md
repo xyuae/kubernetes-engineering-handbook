@@ -15,7 +15,7 @@ The examples are educational implementations—not production replacements for [
 | Chapter | Topic | Status |
 | --- | --- | --- |
 | [01](chapters/01-kubernetes-workqueue/README.md) | Build a Kubernetes workqueue from scratch | In progress |
-| 02 | Informers and caching | Planned |
+| [02](chapters/02-informers-and-caching/README.md) | Kubernetes informers and caching | Draft published |
 | 03 | Controller and reconciliation patterns | Planned |
 | 04 | Kubernetes API machinery | Planned |
 | 05 | Control plane system design | Planned |
@@ -30,6 +30,10 @@ Run the examples:
 go test ./...
 go test -race ./...
 ```
+
+## Chapter 2: Informers and Caching
+
+Continue with [Chapter 2](chapters/02-informers-and-caching/README.md): learn how LIST/WATCH, Reflector, DeltaFIFO, Indexer and listers fit together. Follow the diagrams and execution exercises, then explore the [thread-safe local cache](examples/cache/cache.go) and its tests.
 
 ## Intended readers
 
