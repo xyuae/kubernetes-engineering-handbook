@@ -1,0 +1,30 @@
+# Chapter 1 — Building a Kubernetes Workqueue from Scratch
+
+Kubernetes controllers monitor resources and repeatedly reconcile observed state toward desired state. A workqueue coordinates which resource keys need another reconciliation.
+
+This chapter builds a small Kubernetes-style queue incrementally in Go. It is a teaching implementation, not a drop-in replacement for client-go.
+
+## Reading path
+
+1. [Controller fundamentals](01-controller-fundamentals.md): declarative state, reconciliation, and why workqueues hold keys.
+2. [A concurrent queue](02-concurrent-queue.md): mutexes, condition variables, deduplication, processing ownership, and graceful shutdown.
+3. Upcoming: delayed scheduling with a min-heap, per-key retries, rate limiting, and observability.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Kubernetes API server] -->|LIST/WATCH| B[Informer and local cache]
+    B -->|enqueue resource key| C[Workqueue]
+    C --> D[Worker 1]
+    C --> E[Worker 2]
+    D --> F[Reconcile latest state]
+    E --> F
+    F -->|API updates when needed| A
+```
+
+The production Kubernetes ecosystem has additional components, error handling, queue semantics, and shutdown behavior; we will introduce these as needed.
+
+## Code
+
+See [the educational implementation](../../examples/workqueue/workqueue.go) and [tests](../../examples/workqueue/workqueue_test.go).
