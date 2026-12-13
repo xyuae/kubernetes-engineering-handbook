@@ -8,7 +8,8 @@ This chapter builds a small Kubernetes-style queue incrementally in Go. It is a 
 
 1. [Controller fundamentals](01-controller-fundamentals.md): declarative state, reconciliation, and why workqueues hold keys.
 2. [A concurrent queue](02-concurrent-queue.md): mutexes, condition variables, deduplication, processing ownership, and graceful shutdown.
-3. Upcoming: delayed scheduling with a min-heap, per-key retries, rate limiting, and observability.
+3. [Delayed scheduling](03-delayed-workqueue.md): min-heaps, deadline updates, timer wakeups, and shutdown races.
+4. Upcoming: per-key retries, rate limiting, and observability.
 
 ## Architecture
 
