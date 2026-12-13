@@ -65,7 +65,7 @@ A cache was built from LIST version `rv-old`. After a disconnect, the client tri
 **Question:** Should it repeatedly retry the same old version, or rebuild its view?
 
 <details>
-<summary>Show answer</summary>
+<summary>Show suggested answer</summary>
 
 It must **re-establish a fresh state**, normally by LIST/relist (or an API-supported equivalent initial-events path), and start observing changes from a suitable new version. Simply retrying an expired version cannot reconstruct events that are no longer available.
 
@@ -90,20 +90,50 @@ One nuance: a controller process with ten shared-informer consumers may use one 
 
 ## 2.9 Interview and Coding Exercises
 
-1. **Design:** You have 100,000 Pods and 20 workers. Compare direct GET per reconcile, polling every second, and a shared informer.
-2. **Correctness:** A controller updates an object successfully, then its informer returns the old version. How can it avoid issuing an incorrect follow-up mutation?
-3. **Recovery:** A watch disconnects and its version expires. Explain how to re-establish a coherent cache.
-4. **Concurrency:** Why must informer objects be treated as immutable? What can go wrong with shallow copies of nested maps?
-5. **Architecture:** Explain DeltaFIFO versus the controller workqueue and why they are not interchangeable.
+Attempt each exercise before clicking **Show suggested answer**.
+
+### 1. Design: You have 100,000 Pods and 20 workers. Compare direct GET per reconcile, polling every second, and a shared informer.
 
 <details>
-<summary>Suggested discussion points</summary>
+<summary>Show suggested answer</summary>
 
-- Compare request rates and server load, but also account for cache memory, watch traffic and stale reads.
-- Use preconditions or optimistic concurrency to prevent overwriting concurrent changes; re-read and recompute on conflict.
-- Rebuild a fresh snapshot, coordinate it with subsequent changes and restart observation using a valid version.
-- Prevent shared mutation and data races; deep-copy when modifying nested object fields.
-- DeltaFIFO transports object-change deltas to the informer pipeline; the controller workqueue tracks keys requiring reconciliation.
+A direct GET on each reconciliation makes request volume proportional to processing frequency, adds per-reconcile latency, and increases API-server load. Polling 100,000 Pods individually every second would be approximately **100,000 GETs per second**, even when nothing changes (a batched LIST has different costs and still creates substantial repeated traffic). A shared informer performs LIST/WATCH to maintain a local cache, so 20 workers can read cached objects without an API request per reconciliation. Trade-offs include cache memory, watch traffic, eventual consistency, initial synchronization, and recovery after watch interruptions.
+
+</details>
+
+### 2. Correctness: A controller updates an object successfully, then its informer returns the old version. How can it avoid an incorrect follow-up mutation?
+
+<details>
+<summary>Show suggested answer</summary>
+
+Treat the informer cache as potentially stale. Use `metadata.resourceVersion` preconditions or optimistic concurrency for writes; on a conflict, re-read current state and recompute the desired mutation rather than blindly retrying a stale patch. For destructive or expensive side effects, obtain sufficiently fresh state and use idempotency or fencing as appropriate. A cache read alone does not prove the latest state.
+
+</details>
+
+### 3. Recovery: A watch disconnects and its resource version expires. Explain how to re-establish a coherent cache.
+
+<details>
+<summary>Show suggested answer</summary>
+
+When a watch resource version is too old (commonly HTTP 410 Gone), the controller must re-establish a valid snapshot, typically via LIST, and resume WATCH from an appropriate resource version. The informer/Reflector machinery coordinates the replacement snapshot and subsequent events; arbitrary blind retries with the expired version cannot recover. Reconciliation should remain idempotent because events may be duplicated or coalesced around recovery.
+
+</details>
+
+### 4. Concurrency: Why must informer objects be treated as immutable? What can go wrong with shallow copies of nested maps?
+
+<details>
+<summary>Show suggested answer</summary>
+
+Informer cache objects can be shared among handlers and workers. Mutating a shared object risks data races and corrupting the cache's view for other readers. A shallow struct copy still aliases nested maps, slices, or pointers. Deep-copy the Kubernetes object before modifying it (for example, `obj.DeepCopy()`), and use API writes with appropriate concurrency checks. Reading from the cache does not grant ownership of its returned object.
+
+</details>
+
+### 5. Architecture: Explain DeltaFIFO versus the controller workqueue and why they are not interchangeable.
+
+<details>
+<summary>Show suggested answer</summary>
+
+`DeltaFIFO` is part of the informer pipeline; it accumulates object-change deltas used to keep the local cache synchronized and notify event handlers. The **controller workqueue** tracks resource keys requiring reconciliation and can deduplicate or requeue the same key based on processing state and errors. DeltaFIFO's concern is delivering cache updates; the controller workqueue's concern is scheduling reconciliation. They operate at different layers and have different ownership and retry semantics.
 
 </details>
 

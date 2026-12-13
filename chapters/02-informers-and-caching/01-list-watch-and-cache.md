@@ -44,7 +44,7 @@ Assume 20 workers each perform 100 reconciliations, and each reconciliation fetc
 **Question:** How many object GET requests are issued? What changes if the workers read from a warm informer cache instead?
 
 <details>
-<summary>Show answer</summary>
+<summary>Show suggested answer</summary>
 
 The direct-read implementation issues **2,000 GET requests**. A cache-based implementation can serve these 2,000 reads locally, although the informer still uses API LIST/WATCH traffic and a controller may make extra direct API calls when freshness matters.
 
@@ -95,7 +95,7 @@ Starting from a LIST snapshot containing A and B, apply `MODIFIED(A)`, `DELETED(
 **Question:** Which keys remain in the cache?
 
 <details>
-<summary>Show answer</summary>
+<summary>Show suggested answer</summary>
 
 **A and C.** A's local object is updated, B is removed and C is inserted. This assumes the events are applied in the correct stream order.
 
@@ -134,7 +134,7 @@ Suppose `Get("ns/A")` returns an object with a `Labels` map. A worker modifies `
 **Question:** What could happen if the cache returns its internal object directly?
 
 <details>
-<summary>Show answer</summary>
+<summary>Show suggested answer</summary>
 
 The worker might mutate the cache's internal map, causing **data races**, corrupted shared state and apparent changes that never came from the API server. A defensive copy is a simple way to prevent this in our toy implementation. In client-go, informer-returned objects are generally treated as immutable; code that needs to modify an object should make a deep copy.
 
