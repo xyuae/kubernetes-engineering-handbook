@@ -29,6 +29,15 @@ Explain the expected reasoning and any important limitations.
 - Questions inside code blocks, quotations, links, ordinary FAQ headings used as section names, or titles are not learner exercises; they do not require disclosures unless they explicitly ask the reader to respond.
 - When editing old material, bring any questions you touch into compliance. Before submitting a chapter, scan the whole changed document to check every learner-facing question.
 
+## Progressive code examples
+
+- All multi-step tutorials **must provide independently runnable source and tests for each meaningful stage** instead of introducing the final implementation immediately.
+- Begin with the smallest correct implementation under stated assumptions; explain a concrete limitation before introducing the next capability.
+- Each chapter section should link **first** to its own stage and tests, and describe the change from the previous stage.
+- Mark deliberately limited examples clearly (e.g., a single-goroutine FIFO is not concurrency-safe).
+- Place consolidated reference implementations only after the stage sequence and preserve old reference paths when migrating.
+- Follow [BOOK_PLAN.md](BOOK_PLAN.md) for full teaching progression requirements.
+
 ## Other guidelines
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md). Prefer correct, runnable Go examples, clear invariants, and public Kubernetes references. Educational examples must be distinguished from production `client-go` behavior.
