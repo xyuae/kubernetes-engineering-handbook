@@ -6,6 +6,7 @@
     "check:mermaid": "node scripts/check-mermaid.mjs"
   },
   "devDependencies": {
-    "mermaid": "11.12.1"
+    "mermaid": "11.12.1",
+    "jsdom": "26.1.0"
   }
 }
