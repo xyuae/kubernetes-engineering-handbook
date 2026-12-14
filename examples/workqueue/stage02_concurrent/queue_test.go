@@ -27,7 +27,10 @@ func TestBlockingGetAndConcurrentProducers(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Add(1)
-		go func() { defer wg.Done(); q.Add("same") }()
+		go func() {
+			defer wg.Done()
+			q.Add("same")
+		}()
 	}
 	wg.Wait()
 	for i := 0; i < 20; i++ {
