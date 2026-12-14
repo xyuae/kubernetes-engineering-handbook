@@ -124,6 +124,48 @@ The channel carries **no work item**; it only means "reinspect the heap." The he
 
 The stop channel must have a well-defined owner responsible for closing it once. A production implementation also needs coordinated shutdown admission so no producer can schedule new work after shutdown.
 
+### Notification coalescing — separate state from signals
+
+A capacity-one channel alone does **not** guarantee a non-blocking producer: a normal send blocks when the buffer is full. The `select` with a `default` branch above is what makes the send non-blocking.
+
+```mermaid
+flowchart TD
+    A[Producer A] --> H[Heap and key index]
+    B[Producer B] --> H
+    C[Producer C] --> H
+    A -.-> W[Wake channel: capacity one]
+    B -.-> W
+    C -.-> W
+    W -->|One pending signal| S[Scheduler]
+    S -->|Reinspect under mutex| H
+    H -->|Due keys| Q[Ready workqueue]
+```
+
+**Example:** While the scheduler is busy, three producers submit A due in 10 seconds, B in 5 seconds, and C in 100 milliseconds. The first producer fills the wake channel. The other two skip their sends because the channel is full. All three heap updates remain recorded, and when the scheduler consumes the pending signal, it sees C as the earliest deadline (assuming the submissions occur at approximately the same time).
+
+The channel bounds pending notifications to one, not pending work to one. It does not bound heap memory or eliminate mutex contention.
+
+**Correctness rules:**
+
+- Publish the state change under the mutex before attempting to notify.
+- Use a non-blocking send, and never close the wake channel while producers can send.
+- On waking, inspect authoritative state under the same mutex. Do not treat a notification as a specific task or deadline.
+- Recheck the predicate before sleeping again. A notification sent between unlocking and waiting remains buffered.
+- Use a separate shutdown signal and coordinate admission with shutdown.
+
+This pattern is appropriate for level-triggered reconciliation, cache refresh and configuration reload when the consumer needs the latest state. It is not appropriate for dropping distinct events whose individual delivery matters, such as audit records or payment transactions. Those need a queue or durable log with suitable delivery guarantees.
+
+**Interview exercise:** A producer updates the heap while the scheduler is between unlocking and entering its select. Can the wakeup be lost?
+
+<details>
+<summary>Show suggested answer</summary>
+
+The capacity-one buffer retains a pending signal even if the scheduler is not yet receiving. If the buffer is already full, an existing signal is sufficient because the scheduler rechecks the heap after consuming it. If the scheduler consumes the old signal before the producer sends, the new signal can occupy the freed slot. Publishing state before notification and rechecking under the mutex are essential to this reasoning.
+
+</details>
+
+**Testing exercise:** Pause the consumer, submit several distinct keys with different deadlines, and assert that all entries exist while the wake channel contains only one pending signal. Resume the scheduler and verify the earliest key becomes eligible first. Use synchronization rather than sleeps to establish the paused state.
+
 ## 1.8.5 The scheduler loop
 
 The scheduler repeatedly:
