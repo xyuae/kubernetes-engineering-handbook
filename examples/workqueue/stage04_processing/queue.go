@@ -16,6 +16,7 @@ func New() *Queue {
 	q.cond = sync.NewCond(&q.mu)
 	return q
 }
+
 func (q *Queue) Add(key string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -29,6 +30,7 @@ func (q *Queue) Add(key string) {
 	q.items = append(q.items, key)
 	q.cond.Signal()
 }
+
 func (q *Queue) Get() string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -42,6 +44,7 @@ func (q *Queue) Get() string {
 	q.processing[key] = true
 	return key
 }
+
 func (q *Queue) Done(key string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
