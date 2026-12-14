@@ -12,5 +12,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Check gofmt for workqueue examples
+        run: |
+          unformatted="$(gofmt -l examples/workqueue)"
+          if [ -n "$unformatted" ]; then
+            echo "The following Go files need gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
       - name: Run Go tests with race detector
         run: go test -race ./...
