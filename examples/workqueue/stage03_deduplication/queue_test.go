@@ -24,6 +24,7 @@ func TestPendingKeyDeduplicated(t *testing.T) {
 		}
 	}
 }
+
 func TestAnotherAddAfterGetIsAllowed(t *testing.T) {
 	q := New()
 	q.Add("A")
