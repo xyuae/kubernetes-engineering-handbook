@@ -353,7 +353,7 @@ An important nuance: reconciliation may fail during shutdown. A successor contro
 
 ## Implementation and tests
 
-Read [workqueue.go](../../examples/workqueue/workqueue.go), then [workqueue_test.go](../../examples/workqueue/workqueue_test.go).
+Read [workqueue.go](../../examples/workqueue/workqueue.go), then work through [how to understand and write Go workqueue tests](05-understanding-go-tests.md) before reading the compact [workqueue_test.go](../../examples/workqueue/workqueue_test.go). The guide includes [annotated, runnable tests](../../examples/workqueue/testing_walkthrough_test.go).
 
 ```bash
 go test ./...
