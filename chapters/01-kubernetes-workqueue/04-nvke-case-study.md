@@ -98,9 +98,9 @@ Two nodes already exist outside the current NodeSet and must still count toward 
 
 </details>
 
-### Step 4 — Make unchanged desired state a no-op
+### Step 4 — Compare already-loaded objects before replacing a NodeSet
 
-A reconciliation often runs more than once, even when the underlying desired state has not changed. NVKE checks whether the NodePool needs a new NodeSet before constructing one.
+A reconciliation often runs more than once. Here, NVKE first loads the current NodeSet from the database if the pool has a `CurrentNodeSetID`, then passes the **already-loaded** NodePool and NodeSet into a comparison helper. The helper does **not** fetch database state or determine whether other database records changed. See the [caller's reads and call site](https://github.com/dsx-ai-factory/nvke/blob/598ad6149d0c4210fa23363e97b23090f15441ac/controller/internal/controllers/nodepool/controller.go#L134-L145).
 
 **Actual NVKE excerpt** ([lines 234–237](https://github.com/dsx-ai-factory/nvke/blob/598ad6149d0c4210fa23363e97b23090f15441ac/controller/internal/controllers/nodepool/controller.go#L234-L237)):
 
@@ -110,14 +110,25 @@ if !db.NodePoolNeedsNewNodeSet(nodePool, currentNodeSet) {
 }
 ```
 
-This early return illustrates **idempotent reconciliation at the decision boundary**: do nothing when the current resource already matches the relevant specification. The rest of the function obtains a provider client and builds a new NodeSet only when needed ([lines 239–247](https://github.com/dsx-ai-factory/nvke/blob/598ad6149d0c4210fa23363e97b23090f15441ac/controller/internal/controllers/nodepool/controller.go#L239-L247)). Whether *all* downstream effects are safe to retry requires examining the full transactional and provider implementations; this small guard alone is not a complete idempotency proof.
+**Actual NVKE helper — in-memory comparison** ([`node_sets.go` lines 48–51](https://github.com/dsx-ai-factory/nvke/blob/598ad6149d0c4210fa23363e97b23090f15441ac/controller/internal/db/node_sets.go#L48-L74)):
+
+```go
+func NodePoolNeedsNewNodeSet(nodePool NodePool, current NodeSet) bool {
+    return nodePool.CurrentNodeSetID == nil ||
+        !NodePoolMatchesNodeSet(nodePool, current)
+}
+```
+
+[`NodePoolMatchesNodeSet`](https://github.com/dsx-ai-factory/nvke/blob/598ad6149d0c4210fa23363e97b23090f15441ac/controller/internal/db/node_sets.go#L48-L74) compares Kubernetes version, reserved memory, teleport settings, and provider-specific payloads in the supplied values. It performs **no SQL query or database call**.
+
+The early return skips **creating a replacement NodeSet** when the compared configuration matches. It does **not** skip the database reads earlier in reconciliation, prevent all later reconciliation work, or prove end-to-end idempotency. If a replacement is needed, the function obtains a provider client and builds a NodeSet ([lines 239–247](https://github.com/dsx-ai-factory/nvke/blob/598ad6149d0c4210fa23363e97b23090f15441ac/controller/internal/controllers/nodepool/controller.go#L239-L247)). Correctness across concurrent transactions and downstream effects requires separate analysis.
 
 **Question:** Why is a no-change guard especially valuable when a controller can be requeued by multiple event sources?
 
 <details>
 <summary>Show suggested answer</summary>
 
-Different Node and NodePool events can cause repeated reconciliations for the same parent key. Checking whether the desired state already matches before creating a new NodeSet avoids unnecessary writes and extra provisioning work. Correctness still depends on transaction isolation and any external side effects, but the guard makes repeated no-change reconciliations inexpensive.
+Different Node and NodePool events can cause repeated reconciliations for the same parent key. The caller has already loaded the relevant objects; the pure comparison avoids unnecessary **replacement NodeSet creation** when the configurations match. This is narrower than skipping the whole reconciliation or avoiding database reads. Transaction isolation and any external side effects require separate correctness guarantees.
 
 </details>
 
@@ -128,11 +139,11 @@ Node or NodePool event
     → map event to NodePool key
     → read NodePool state within a database transaction
        ├── mutation blocked → RequeueAfter(30 seconds)
-       ├── no relevant change → return with no NodeSet replacement
+       ├── loaded NodePool and NodeSet configurations match → skip replacement
        └── desired state differs → calculate and persist target NodeSet state
 ```
 
-The database reads are made during reconciliation, not from the original event payload. They should not be described as guaranteed to see the globally latest committed state without verifying the database implementation and isolation level. The branches are simplified teaching paths, not a complete NVKE control-flow diagram. Readers can now compare **key mapping**, **delayed retry**, **desired-state calculations**, and **no-op reconciliation** against the queue and controller patterns introduced earlier in the book.
+The database reads occur in the calling reconciler; the `NodePoolNeedsNewNodeSet` helper only compares values passed to it. They should not be described as guaranteed to see the globally latest committed state without verifying the database implementation and isolation level. The branches are simplified teaching paths, not a complete NVKE control-flow diagram. Readers can now compare **key mapping**, **delayed retry**, **desired-state calculations**, and **no-op reconciliation** against the queue and controller patterns introduced earlier in the book.
 
 ## A simplified flow
 
