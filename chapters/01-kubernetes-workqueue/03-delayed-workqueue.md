@@ -214,6 +214,147 @@ An ordinary workqueue's already-queued keys can still drain through `Get` and `D
 
 </details>
 
+## Implementation workshop: common concurrency pitfalls
+
+This workshop follows the progression from the basic concurrent queue to delayed scheduling. Try each review question before reading the explanation. The snippets use the educational heap interface (Peek, Push, Pop, Fix, Len); implementing the heap itself is not required for this exercise. In production Go, consider container/heap.
+
+### 1. Basic workqueue: membership tests and ownership
+
+A new key must be accepted, not rejected. Returning when a key is *absent* from dirty or processing reverses the intended membership tests.
+
+```go
+if _, ok := q.dirty[key]; ok {
+    return
+}
+q.dirty[key] = struct{}{}
+if _, ok := q.processing[key]; ok {
+    return
+}
+q.queue = append(q.queue, key)
+q.cond.Signal()
+```
+
+Hold the queue mutex throughout. Mark dirty before checking processing, so an update arriving during reconciliation survives until Done. Get removes the dirty marker and claims processing ownership; Done releases ownership and requeues if dirty. Each successful Get requires exactly one Done. Wait on sync.Cond in a predicate loop and broadcast on shutdown.
+
+### 2. Scheduler: never wait while holding the state mutex
+
+Incorrect:
+
+```go
+q.mu.Lock()
+delay := time.Until(q.heap.Peek().ReadyAt)
+timer := time.NewTimer(delay)
+<-timer.C
+q.mu.Unlock()
+```
+
+A producer cannot insert an earlier deadline while the scheduler holds the lock. If the scheduler forgets to unlock altogether, its next Lock also deadlocks. Read the deadline under lock, release the lock, then wait.
+
+### 3. Timer expiry is a notification, not a dispatch instruction
+
+Incorrect: calling queue.Add on the previously peeked entry directly from the timer case. The entry remains in the heap and map, so it can be dispatched again. Another producer may also have inserted an earlier deadline. Sending to the scheduler's own wake channel is unnecessary and may block.
+
+```mermaid
+flowchart TD
+    T[Timer expires] --> R[Reinspect heap under mutex]
+    W[Wake notification] --> R
+    R --> D{Current minimum due?}
+    D -->|Yes| P[Pop and delete index entry]
+    P --> A[Unlock and Add key]
+    D -->|No| S[Unlock and wait again]
+    A --> R
+    S --> T
+    S --> W
+```
+
+The timer and wake cases both return to the loop. Only the due-item path removes an entry and dispatches it. Copy the key while locked, then invoke the ordinary queue outside the delayed-state lock.
+
+### 4. Control flow and timer cleanup
+
+A continue or return inside select skips statements following the select. Stop the timer on every exit path from a wait. Check shutdown at the top of every iteration, including when many entries are overdue.
+
+```go
+select {
+case <-timer.C:
+case <-q.wakeCh:
+case <-q.stopCh:
+    timer.Stop()
+    return
+}
+timer.Stop()
+```
+
+This simple version uses a fresh timer per wait, with at most one active timer. Reusing a timer is a separate optimization.
+
+### 5. AddAfter: preserve the heap/map invariant
+
+A delayed key must have exactly one heap entry and one matching index entry. Updating an existing entry and then unconditionally pushing another creates duplicates. Changing a deadline without Fix breaks heap ordering. Not notifying after inserting a new key can leave an empty scheduler asleep indefinitely.
+
+```go
+func (q *DelayingQueue) AddAfter(key string, delay time.Duration) {
+    if delay <= 0 {
+        q.queue.Add(key)
+        return
+    }
+    readyAt := time.Now().Add(delay)
+    q.mu.Lock()
+    select {
+    case <-q.stopCh:
+        q.mu.Unlock()
+        return
+    default:
+    }
+    if e, ok := q.entries[key]; ok {
+        if !readyAt.Before(e.ReadyAt) {
+            q.mu.Unlock()
+            return
+        }
+        e.ReadyAt = readyAt
+        q.heap.Fix(e.Index)
+    } else {
+        e := &DelayedEntry{Key: key, ReadyAt: readyAt}
+        q.heap.Push(e)
+        q.entries[key] = e
+    }
+    q.mu.Unlock()
+    select {
+    case q.wakeCh <- struct{}{}:
+    default:
+    }
+}
+```
+
+Compute one absolute deadline before locking and compare it with Before. A non-positive delay bypasses the delayed heap. Shutdown must coordinate admission under the same mutex, the ordinary queue must reject additions after shutdown, and the wake channel must remain open. Closing stopCh is not a substitute for these lifecycle guarantees.
+
+**Pitfall:** unlocking in the shutdown case without returning falls through into unprotected heap mutations and a second Unlock. A select case does not exit its enclosing function. Prefer a deferred unlock when it makes ownership easier to audit.
+
+### 6. Testing through interfaces
+
+A sorted-slice fake implementing the heap interface lets us test scheduler behavior without writing a heap algorithm. Maintain entry indices in the fake and use a compile-time interface assertion. Test the production heap separately. A fake clock or timer plus synchronization barriers can make deadline tests deterministic.
+
+| Test | Failure it detects |
+| --- | --- |
+| New key and duplicate key | Reversed membership tests or duplicate heap entries |
+| Update during processing | Lost dirty marker |
+| Earlier deadline while waiting | Lock held during wait or missing wake |
+| Several producers while wake buffer is full | Blocking send or lost state |
+| Timer expiry | Duplicate dispatch or stale index |
+| Shutdown while waiting or with overdue work | Missing return or lifecycle leak |
+| AddAfter after shutdown | Admission race or double unlock |
+| Zero and negative delay | Unnecessary delayed scheduling |
+
+Use bounded waits, join goroutines in cleanup, and run go test -race. These workshop snippets are explanatory, not a separately compiled implementation; use the linked Stage 6 implementation and tests for runnable reference.
+
+### 7. Thirty-second interview review checklist
+
+- Lock lifecycle: every path unlocks exactly once.
+- Control flow: return, continue and break affect the intended scope.
+- Invariants: heap and index agree, and processing ownership is exclusive.
+- Blocking: no unexpected channel send or wait under a state mutex.
+- Lifecycle: shutdown rejects new work, wakes waiters and terminates background goroutines.
+
+The central lesson is that authoritative state, notifications and lifecycle signals have distinct responsibilities. Once these are correct, proceed to exponential backoff and shared retry rate limiting.
+
 ## 1.8.7 From AddAfter to rate-limited retries
 
 Once delayed scheduling works, the next extension is per-key exponential backoff:
