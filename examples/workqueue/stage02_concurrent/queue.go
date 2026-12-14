@@ -14,6 +14,7 @@ func New() *Queue {
 	q.cond = sync.NewCond(&q.mu)
 	return q
 }
+
 func (q *Queue) Add(key string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
