@@ -1,0 +1,11 @@
+{
+  "name": "kubernetes-engineering-handbook-doc-checks",
+  "private": true,
+  "description": "Documentation validation tools; Go examples remain independent of Node.js.",
+  "scripts": {
+    "check:mermaid": "node scripts/check-mermaid.mjs"
+  },
+  "devDependencies": {
+    "mermaid": "11.12.1"
+  }
+}
