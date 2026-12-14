@@ -80,11 +80,11 @@ sequenceDiagram
     participant W as Worker
     I->>Q: Add A (dirty and queued)
     W->>Q: Get
-    Q-->>W: A (processing; clear dirty)
+    Q-->>W: A (processing, clear dirty)
     I->>Q: Add A (dirty only)
     I->>Q: Add A (coalesced)
     W->>Q: Done A
-    Note over Q: Clear processing; enqueue dirty A
+    Note over Q: Clear processing and enqueue dirty A
     W->>Q: Get
     Q-->>W: A (second reconciliation)
     W->>Q: Done A
@@ -101,9 +101,9 @@ sequenceDiagram
     P->>H: AddAfter A, 10s
     P-->>S: Wake notification
     S->>H: Read earliest deadline
-    Note over S: Wait on timer, wake, or stop
+    Note over S: Wait on timer, wake signal, or shutdown
     P->>H: AddAfter A, 100ms
-    Note over H: Update existing entry; heap fix
+    Note over H: Update existing entry and fix heap
     P-->>S: Wake notification
     S->>H: Re-read earliest deadline
     Note over S: Adjust timer to earlier deadline
