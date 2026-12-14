@@ -23,7 +23,9 @@ func TestBurstAndRefill(t *testing.T) {
 	now := time.Unix(0, 0)
 	b := NewTokenBucket(10, 3, now)
 	for i := 0; i < 3; i++ {
-		if wait := b.Reserve(now); wait != 0 { t.Fatalf("initial burst %d waited", i) }
+		if wait := b.Reserve(now); wait != 0 {
+			t.Fatalf("initial burst %d waited", i)
+		}
 	}
 	if got := b.Reserve(now); got != 100*time.Millisecond {
 		t.Fatalf("expected 100ms, got %s", got)
@@ -47,7 +49,9 @@ func TestConcurrentReservationsDistinct(t *testing.T) {
 	close(results)
 	seen := map[time.Duration]bool{}
 	for delay := range results {
-		if seen[delay] { t.Fatalf("duplicate reserved time: %s", delay) }
+		if seen[delay] {
+			t.Fatalf("duplicate reserved time: %s", delay)
+		}
 		seen[delay] = true
 	}
 	if len(seen) != count || !seen[0] || !seen[1980*time.Millisecond] {

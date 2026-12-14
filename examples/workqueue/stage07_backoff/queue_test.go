@@ -48,7 +48,9 @@ func TestWorkerFailsTwiceThenSucceeds(t *testing.T) {
 		defer close(completed)
 		for attempt := 1; attempt <= 3; attempt++ {
 			key, stop := q.Get()
-			if stop { return }
+			if stop {
+				return
+			}
 			func() {
 				defer q.Done(key)
 				if attempt < 3 {

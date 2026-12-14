@@ -15,7 +15,9 @@ type Limiter struct {
 }
 
 func New(window time.Duration, limit int) *Limiter {
-	if window <= 0 || limit <= 0 { panic("window and limit must be positive") }
+	if window <= 0 || limit <= 0 {
+		panic("window and limit must be positive")
+	}
 	return &Limiter{window: window, limit: limit, requests: make(map[string][]time.Time)}
 }
 
@@ -27,7 +29,9 @@ func (l *Limiter) Allow(tenant string, now time.Time) bool {
 	recent := l.requests[tenant]
 	cutoff := now.Add(-l.window)
 	index := 0
-	for index < len(recent) && !recent[index].After(cutoff) { index++ }
+	for index < len(recent) && !recent[index].After(cutoff) {
+		index++
+	}
 	recent = recent[index:]
 	if len(recent) >= l.limit {
 		l.requests[tenant] = recent
@@ -44,7 +48,9 @@ func (l *Limiter) Cleanup(now time.Time) {
 	cutoff := now.Add(-l.window)
 	for tenant, recent := range l.requests {
 		index := 0
-		for index < len(recent) && !recent[index].After(cutoff) { index++ }
+		for index < len(recent) && !recent[index].After(cutoff) {
+			index++
+		}
 		if index == len(recent) {
 			delete(l.requests, tenant)
 		} else {

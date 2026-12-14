@@ -24,7 +24,7 @@ func New(baseDelay, maxDelay time.Duration) *Queue {
 		WorkQueue: stage06.NewWorkQueue(),
 		failures:  make(map[string]int),
 		baseDelay: baseDelay,
-		maxDelay: maxDelay,
+		maxDelay:  maxDelay,
 	}
 }
 

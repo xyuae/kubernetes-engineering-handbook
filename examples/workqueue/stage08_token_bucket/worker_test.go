@@ -20,13 +20,17 @@ func TestBoundedReconciliationWorkers(t *testing.T) {
 			defer wg.Done()
 			for {
 				key, stopped := q.Get()
-				if stopped { return }
+				if stopped {
+					return
+				}
 				func() {
 					defer q.Done(key)
 					n := running.Add(1)
 					for {
 						old := peak.Load()
-						if n <= old || peak.CompareAndSwap(old, n) { break }
+						if n <= old || peak.CompareAndSwap(old, n) {
+							break
+						}
 					}
 					time.Sleep(time.Millisecond)
 					running.Add(-1)
@@ -36,11 +40,14 @@ func TestBoundedReconciliationWorkers(t *testing.T) {
 			}
 		}()
 	}
-	for i := 0; i < 20; i++ { q.Add(string(rune('A' + i))) }
-	deadline := time.After(3*time.Second)
+	for i := 0; i < 20; i++ {
+		q.Add(string(rune('A' + i)))
+	}
+	deadline := time.After(3 * time.Second)
 	for finished.Load() < 20 {
 		select {
-		case <-deadline: t.Fatal("workers did not finish")
+		case <-deadline:
+			t.Fatal("workers did not finish")
 		case <-time.After(time.Millisecond):
 		}
 	}
