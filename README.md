@@ -28,6 +28,8 @@ See [BOOK_PLAN.md](BOOK_PLAN.md) for the intended audience, multi-part chapter o
 
 Start with [controller fundamentals](chapters/01-kubernetes-workqueue/01-controller-fundamentals.md), then explore the [concurrent queue](chapters/01-kubernetes-workqueue/02-concurrent-queue.md). The [Go example](examples/workqueue/workqueue.go) includes tests covering deduplication, updates during processing, concurrent consumers, and shutdown.
 
+If Go concurrency tests are unfamiliar, start with [Chapter 1's testing walkthrough](chapters/01-kubernetes-workqueue/05-understanding-go-tests.md), which explains the existing tests line by line.
+
 Run the examples:
 
 ```bash
