@@ -29,6 +29,12 @@ Explain the expected reasoning and any important limitations.
 - Questions inside code blocks, quotations, links, ordinary FAQ headings used as section names, or titles are not learner exercises; they do not require disclosures unless they explicitly ask the reader to respond.
 - When editing old material, bring any questions you touch into compliance. Before submitting a chapter, scan the whole changed document to check every learner-facing question.
 
+## Mermaid diagrams must parse before publication
+
+- Use fenced `mermaid` blocks for diagrams; avoid unescaped semicolons in Mermaid sequence-note text because Mermaid treats `;` as a statement separator.
+- Validate every new or edited diagram using `npm install` and `npm run check:mermaid`; GitHub CI runs the same check on pushes and pull requests.
+- Use simple, compatible Mermaid syntax and verify the rendered preview after the syntax check; parser success is necessary but not a guarantee of good visual layout.
+
 ## Other guidelines
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md). Prefer correct, runnable Go examples, clear invariants, and public Kubernetes references. Educational examples must be distinguished from production `client-go` behavior.

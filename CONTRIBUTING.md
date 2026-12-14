@@ -10,3 +10,5 @@ Thank you for contributing to the Kubernetes Engineering Handbook.
 - Use original examples and publicly documented Kubernetes concepts. Do not contribute confidential or proprietary information.
 
 Contributions are reviewed before merging.
+
+- When adding or changing Mermaid diagrams, run `npm install` and `npm run check:mermaid` before submitting a PR. This validates the actual Mermaid grammar, not only Markdown fences. Review the rendered GitHub preview as a final visual check.

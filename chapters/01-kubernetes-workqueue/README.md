@@ -10,7 +10,8 @@ This chapter builds a small Kubernetes-style queue incrementally in Go. It is a 
 2. [A concurrent queue](02-concurrent-queue.md): mutexes, condition variables, deduplication, processing ownership, and graceful shutdown.
 3. [Delayed scheduling](03-delayed-workqueue.md): min-heaps, deadline updates, timer wakeups, and shutdown races.
 4. [Real-world NVKE case study](04-nvke-case-study.md): inspect NVIDIA's public nodepool reconciler and its delayed retry behavior.
-5. Upcoming: per-key retries, rate limiting, and observability.
+5. [How to read and write Go workqueue tests](05-understanding-go-tests.md): arrange/act/assert, blocking calls, channels, WaitGroups, shutdown, and the race detector.
+6. Upcoming: per-key retries, rate limiting, and observability.
 
 ## Architecture
 
@@ -29,4 +30,4 @@ The production Kubernetes ecosystem has additional components, error handling, q
 
 ## Code
 
-See the [concurrent workqueue](../../examples/workqueue/workqueue.go), [delayed scheduler](../../examples/workqueue/delayed.go), and their [tests](../../examples/workqueue/delayed_test.go). Run `go test ./...` and `go test -race ./...`.
+See the [concurrent workqueue](../../examples/workqueue/workqueue.go), [delayed scheduler](../../examples/workqueue/delayed.go), and their [tests](../../examples/workqueue/delayed_test.go). For beginner-friendly explanations of the tests, start with [the testing walkthrough](05-understanding-go-tests.md) and its [annotated Go tests](../../examples/workqueue/testing_walkthrough_test.go). Run `go test ./...` and `go test -race ./...`.
