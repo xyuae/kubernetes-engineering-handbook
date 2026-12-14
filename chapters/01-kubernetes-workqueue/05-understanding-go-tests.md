@@ -114,12 +114,12 @@ sequenceDiagram
     participant T as Test
     participant Q as Workqueue
     T->>Q: Add(A)
-    T->>Q: Get() → A
-    Note over Q: A is processing; no longer dirty
+    T->>Q: Get A
+    Note over Q: A is processing and no longer dirty
     T->>Q: Add(A)
-    Note over Q: A becomes dirty but is not queued yet
+    Note over Q: A is marked dirty but remains in processing
     T->>Q: Done(A)
-    Note over Q: A is queued once for another reconciliation
+    Note over Q: A is requeued once for another reconciliation
     T->>Q: Get() → A
 ```
 
