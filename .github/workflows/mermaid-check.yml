@@ -1,0 +1,18 @@
+name: Validate Mermaid diagrams
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  mermaid:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Mermaid syntax parser
+        run: npm install --no-audit --no-fund
+      - name: Validate Mermaid diagrams in all Markdown files
+        run: npm run check:mermaid
