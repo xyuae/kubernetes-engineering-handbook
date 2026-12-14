@@ -33,7 +33,7 @@ This is a simplified conceptual diagram. The cache stores objects; the workqueue
 
 ## Hands-on code
 
-[Educational cache example](../../examples/cache/cache.go) and [tests](../../examples/cache/cache_test.go).
+Follow [Stage 1 — local store](../../examples/cache/stage01_local_store/store.go) ([tests](../../examples/cache/stage01_local_store/store_test.go)), then [Stage 2 — concurrency and defensive copying](../../examples/cache/stage02_safe_store/store.go) ([tests](../../examples/cache/stage02_safe_store/store_test.go)). After understanding both, compare with the [consolidated cache](../../examples/cache/cache.go) and its [tests](../../examples/cache/cache_test.go).
 
 ```bash
 go test ./...

@@ -26,7 +26,7 @@ See [BOOK_PLAN.md](BOOK_PLAN.md) for the intended audience, multi-part chapter o
 
 ## Chapter 1: Workqueue
 
-Start with [controller fundamentals](chapters/01-kubernetes-workqueue/01-controller-fundamentals.md), then explore the [concurrent queue](chapters/01-kubernetes-workqueue/02-concurrent-queue.md). The [Go example](examples/workqueue/workqueue.go) includes tests covering deduplication, updates during processing, concurrent consumers, and shutdown.
+Start with [controller fundamentals](chapters/01-kubernetes-workqueue/01-controller-fundamentals.md), then follow the [progressive workqueue tutorial](chapters/01-kubernetes-workqueue/02-concurrent-queue.md) from basic FIFO through concurrency, deduplication, processing, and shutdown. Each section links to its independently runnable Go stage; the [consolidated reference](examples/workqueue/workqueue.go) is for comparison afterward.
 
 If Go concurrency tests are unfamiliar, start with [Chapter 1's testing walkthrough](chapters/01-kubernetes-workqueue/05-understanding-go-tests.md), which explains the existing tests line by line.
 
@@ -39,7 +39,7 @@ go test -race ./...
 
 ## Chapter 2: Informers and Caching
 
-Continue with [Chapter 2](chapters/02-informers-and-caching/README.md): learn how LIST/WATCH, Reflector, DeltaFIFO, Indexer and listers fit together. Follow the diagrams and execution exercises, then explore the [thread-safe local cache](examples/cache/cache.go) and its tests.
+Continue with [Chapter 2](chapters/02-informers-and-caching/README.md): learn how LIST/WATCH, Reflector, DeltaFIFO, Indexer and listers fit together. Build the basic local cache first, then introduce thread safety and defensive copying in separate runnable stages.
 
 ## Intended readers
 

@@ -28,6 +28,10 @@ flowchart TD
 
 The production Kubernetes ecosystem has additional components, error handling, queue semantics, and shutdown behavior; we will introduce these as needed.
 
-## Code
+## Code — follow the stages in order
 
-See the [concurrent workqueue](../../examples/workqueue/workqueue.go), [delayed scheduler](../../examples/workqueue/delayed.go), and their [tests](../../examples/workqueue/delayed_test.go). For beginner-friendly explanations of the tests, start with [the testing walkthrough](05-understanding-go-tests.md) and its [annotated Go tests](../../examples/workqueue/testing_walkthrough_test.go). Run `go test ./...` and `go test -race ./...`.
+Begin with [Stage 1: FIFO](../../examples/workqueue/stage01_fifo/queue.go), [Stage 2: concurrent queue](../../examples/workqueue/stage02_concurrent/queue.go), [Stage 3: deduplication](../../examples/workqueue/stage03_deduplication/queue.go), [Stage 4: exclusive processing](../../examples/workqueue/stage04_processing/queue.go), and [Stage 5: graceful shutdown](../../examples/workqueue/stage05_shutdown/queue.go). Each has runnable tests and a defined scope.
+
+Next study [delayed scheduling](03-delayed-workqueue.md), its [implementation](../../examples/workqueue/delayed.go) and [tests](../../examples/workqueue/delayed_test.go). These still use the consolidated queue; a standalone Stage 6 snapshot is a future improvement. The [testing walkthrough](05-understanding-go-tests.md) explains the [annotated tests](../../examples/workqueue/testing_walkthrough_test.go) before the compact [reference tests](../../examples/workqueue/workqueue_test.go).
+
+Run `go test ./...` and `go test -race ./...`.

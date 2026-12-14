@@ -125,7 +125,9 @@ flowchart TD
 
 A `sync.RWMutex` can guard the map. For this chapter's educational example, we also clone objects on writes and reads to prevent callers from mutating shared cached state through map or slice references.
 
-See the runnable [cache implementation](../../examples/cache/cache.go). The sample does not include watch reconnection or guarantees that a snapshot and event stream have been correctly coordinated; those responsibilities belong to the real LIST/WATCH machinery.
+Start with [Cache Stage 1 — single-goroutine local store](../../examples/cache/stage01_local_store/store.go) and its [tests](../../examples/cache/stage01_local_store/store_test.go). It supports snapshot replacement, upsert, delete and Get, but deliberately has no concurrency or defensive-copy guarantee. Inspect that limitation before moving to [Stage 2 — synchronized, copy-in/copy-out store](../../examples/cache/stage02_safe_store/store.go) and its [tests](../../examples/cache/stage02_safe_store/store_test.go).
+
+The existing [full reference cache](../../examples/cache/cache.go) remains available at the **end** of the learning progression. None of these examples implements watch reconnection or guarantees that snapshots and event streams are coordinated; those responsibilities belong to real LIST/WATCH machinery.
 
 ### Trace the execution 3 — Avoiding shared-object mutation
 
