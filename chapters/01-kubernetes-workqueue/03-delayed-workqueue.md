@@ -4,7 +4,7 @@ The concurrent workqueue from [Section 1.3–1.7](02-concurrent-queue.md) guaran
 
 When an API call fails transiently, re-enqueuing immediately can create a tight retry loop. A controller needs to defer a key without blocking a worker for the entire delay.
 
-This lesson derives a delayed scheduler from first principles. You can follow along with the runnable [delayed scheduler implementation](../../examples/workqueue/delayed.go) and its [concurrency tests](../../examples/workqueue/delayed_test.go).
+This lesson derives a delayed scheduler from first principles. Follow the independent [Stage 6 implementation](../../examples/workqueue/stage06_delayed/delayed.go) and [its tests](../../examples/workqueue/stage06_delayed/delayed_test.go) first; the [consolidated reference](../../examples/workqueue/delayed.go) remains for comparison after completing the stages.
 
 ## 1.8.1 Start with the API
 
@@ -287,4 +287,4 @@ A cluster lifecycle controller might observe a GPU worker node waiting for an in
 
 Continue with the [NVKE case study](04-nvke-case-study.md) to inspect public management-plane and nodepool controller directories and relate them to these concepts.
 
-**Next:** Per-key retry counts, exponential backoff, and error-classification strategies.
+**Next:** [Stage 7 exponential backoff, Forget and Stage 8 shared token bucket](06-rate-limited-workqueue.md).
