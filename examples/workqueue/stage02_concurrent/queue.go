@@ -9,7 +9,11 @@ type Queue struct {
 	items []string
 }
 
-func New() *Queue { q := &Queue{}; q.cond = sync.NewCond(&q.mu); return q }
+func New() *Queue {
+	q := &Queue{}
+	q.cond = sync.NewCond(&q.mu)
+	return q
+}
 func (q *Queue) Add(key string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
