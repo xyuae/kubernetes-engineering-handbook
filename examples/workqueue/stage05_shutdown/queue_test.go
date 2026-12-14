@@ -22,6 +22,7 @@ func TestDrainAndRejectNewWork(t *testing.T) {
 		t.Fatal("expected shutdown")
 	}
 }
+
 func TestRedirtyBeforeShutdownStillDrains(t *testing.T) {
 	q := New()
 	q.Add("A")
@@ -38,10 +39,14 @@ func TestRedirtyBeforeShutdownStillDrains(t *testing.T) {
 		t.Fatal("expected drained")
 	}
 }
+
 func TestBlockedWorkerExits(t *testing.T) {
 	q := New()
 	done := make(chan bool, 1)
-	go func() { _, stop := q.Get(); done <- stop }()
+	go func() {
+		_, stop := q.Get()
+		done <- stop
+	}()
 	q.ShutDown()
 	select {
 	case stop := <-done:
