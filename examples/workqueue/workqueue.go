@@ -11,14 +11,26 @@ type WorkQueue struct {
     dirty map[string]bool
     processing map[string]bool
     shuttingDown bool
+
+    // Both queues share one lock so shutdown and admission are atomic.
+    delayed delayedHeap
+    delayedByKey map[string]*delayedItem
+    schedulerWake chan struct{}
+    schedulerStop chan struct{}
+    schedulerDone chan struct{}
 }
 
 func NewWorkQueue() *WorkQueue {
     q := &WorkQueue{
         dirty: make(map[string]bool),
         processing: make(map[string]bool),
+        delayedByKey: make(map[string]*delayedItem),
+        schedulerWake: make(chan struct{}, 1),
+        schedulerStop: make(chan struct{}),
+        schedulerDone: make(chan struct{}),
     }
     q.cond = sync.NewCond(&q.mu)
+    go q.runDelayedScheduler()
     return q
 }
 
@@ -76,6 +88,17 @@ func (q *WorkQueue) ShutDown() {
     q.mu.Lock()
     defer q.mu.Unlock()
 
+    if q.shuttingDown {
+        return
+    }
     q.shuttingDown = true
+    close(q.schedulerStop)
+    q.delayed = nil
+    q.delayedByKey = make(map[string]*delayedItem)
     q.cond.Broadcast()
+}
+
+// WaitForScheduler joins the scheduler after ShutDown. It does not wait for workers.
+func (q *WorkQueue) WaitForScheduler() {
+    <-q.schedulerDone
 }

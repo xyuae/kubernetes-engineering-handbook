@@ -6,8 +6,6 @@ In the previous section, we explained why controllers enqueue resource *keys* in
 
 **Run this stage:** [Stage 1 — single-goroutine FIFO](../../examples/workqueue/stage01_fifo/queue.go) ([tests](../../examples/workqueue/stage01_fifo/queue_test.go)). This code intentionally permits duplicate keys and does not claim thread safety.
 
-
-
 FIFO stands for **first in, first out**. If we add `A`, then `B`, then `C`, the queue returns `A` first, followed by `B` and `C`.
 
 **Figure 1 — FIFO preserves insertion order, including duplicates.**
@@ -94,8 +92,6 @@ Each limitation motivates one additional mechanism. We will solve them in that o
 
 **Run this stage:** [Stage 2 — mutex and condition variable](../../examples/workqueue/stage02_concurrent/queue.go) ([tests](../../examples/workqueue/stage02_concurrent/queue_test.go)). It supports concurrent producers and blocking consumers, but duplicate keys remain possible and there is no shutdown API.
 
-
-
 Multiple event handlers may call `Add` while multiple workers call `Get`. A `sync.Mutex` protects the queue and state maps. A `sync.Cond` lets an idle worker sleep without busy polling.
 
 **Figure 2 — Producers, the synchronized queue, and workers.**
@@ -155,8 +151,6 @@ The mutex protects shared state. The condition variable only helps idle workers 
 
 **Run this stage:** [Stage 3 — pending-key deduplication](../../examples/workqueue/stage03_deduplication/queue.go) ([tests](../../examples/workqueue/stage03_deduplication/queue_test.go)). Deduplication applies while keys are pending; exclusive processing is not yet guaranteed.
 
-
-
 Adding the same key repeatedly should not create duplicate pending work. A `dirty` set records whether the key has an outstanding change to reconcile.
 
 `Add(key)`:
@@ -210,8 +204,6 @@ A hash map gives expected O(1) key membership checks.
 ## 1.6 Preventing Concurrent Reconciliation
 
 **Run this stage:** [Stage 4 — processing ownership and Done](../../examples/workqueue/stage04_processing/queue.go) ([tests](../../examples/workqueue/stage04_processing/queue_test.go)). It adds a processing set, preventing simultaneous handling of a key, including when a new event arrives mid-reconciliation.
-
-
 
 A second set, `processing`, records the keys currently owned by workers. When `Get` pops a key, it removes that key from `dirty` and adds it to `processing`.
 
@@ -320,8 +312,6 @@ For example, `Add(A)`, `Get() → A`, `Add(A)`, `Done(A)` leaves A queued exactl
 
 **Run this stage:** [Stage 5 — graceful shutdown](../../examples/workqueue/stage05_shutdown/queue.go) ([tests](../../examples/workqueue/stage05_shutdown/queue_test.go)). It adds the admission cutoff, wakes blocked readers and drains queued work.
 
-
-
 Shutdown stops admitting new work and wakes blocked workers. `Get` returns `shutdown=true` **only when the FIFO is empty**. Existing queued work can still be processed after shutdown has been initiated.
 
 **Figure 6 — Graceful shutdown drains pending keys.**
@@ -373,7 +363,7 @@ An important nuance: reconciliation may fail during shutdown. A successor contro
 
 ## Implementation and tests
 
-Follow the five stage-specific source/test links above **in order**. Only after Stage 5, compare with the [consolidated reference implementation](../../examples/workqueue/workqueue.go) and its [tests](../../examples/workqueue/workqueue_test.go). The reference is deliberately placed last so it does not reveal later features before they are introduced.
+Follow the five stage-specific implementations and tests above in order. After Stage 5, study [how to understand and write Go workqueue tests](05-understanding-go-tests.md), including [annotated runnable tests](../../examples/workqueue/testing_walkthrough_test.go). Finally compare with the [consolidated reference](../../examples/workqueue/workqueue.go) and its [test suite](../../examples/workqueue/workqueue_test.go).
 
 ```bash
 go test ./...

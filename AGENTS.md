@@ -38,6 +38,12 @@ Explain the expected reasoning and any important limitations.
 - Place consolidated reference implementations only after the stage sequence and preserve old reference paths when migrating.
 - Follow [BOOK_PLAN.md](BOOK_PLAN.md) for full teaching progression requirements.
 
+## Mermaid diagrams must parse before publication
+
+- Use fenced `mermaid` blocks for diagrams; avoid unescaped semicolons in Mermaid sequence-note text because Mermaid treats `;` as a statement separator.
+- Validate every new or edited diagram using `npm install` and `npm run check:mermaid`; GitHub CI runs the same check on pushes and pull requests.
+- Use simple, compatible Mermaid syntax and verify the rendered preview after the syntax check; parser success is necessary but not a guarantee of good visual layout.
+
 ## Other guidelines
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md). Prefer correct, runnable Go examples, clear invariants, and public Kubernetes references. Educational examples must be distinguished from production `client-go` behavior.

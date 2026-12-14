@@ -9,7 +9,7 @@ Build the queue one mechanism at a time. These are **independent snapshots**, no
 | 3 | [Deduplication](stage03_deduplication/queue.go) | One pending copy of a key | Exclusive ownership after `Get` |
 | 4 | [Processing ownership](stage04_processing/queue.go) | Per-key exclusive `Get` / `Done` | Shutdown |
 | 5 | [Graceful shutdown](stage05_shutdown/queue.go) | Stop accepting new work; drain pending keys | Delayed retries |
-| 6 | Delayed scheduling | Min-heap deadlines and scheduler wakeups | **Pending in [PR #3](https://github.com/xyuae/kubernetes-engineering-handbook/pull/3)** |
+| 6 | [Delayed scheduling](delayed.go) | Min-heap deadlines and scheduler wakeups | Integrated with the consolidated queue; standalone stage planned |
 | 7 | Rate-limited retries | Per-key exponential backoff and reset | Planned |
 
 Each stage's `*_test.go` covers its stated scope; earlier stages should not be judged against later-stage guarantees. Stage 3 intentionally shows why a dirty set alone does **not** prevent concurrent reconciliation of an already-dequeued key.
