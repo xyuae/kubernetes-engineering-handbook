@@ -11,7 +11,11 @@ type Queue struct {
 	dirty map[string]bool
 }
 
-func New() *Queue { q := &Queue{dirty: make(map[string]bool)}; q.cond = sync.NewCond(&q.mu); return q }
+func New() *Queue {
+	q := &Queue{dirty: make(map[string]bool)}
+	q.cond = sync.NewCond(&q.mu)
+	return q
+}
 func (q *Queue) Add(key string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
