@@ -44,6 +44,12 @@ Explain the expected reasoning and any important limitations.
 - Validate every new or edited diagram using `npm install` and `npm run check:mermaid`; GitHub CI runs the same check on pushes and pull requests.
 - Use simple, compatible Mermaid syntax and verify the rendered preview after the syntax check; parser success is necessary but not a guarantee of good visual layout.
 
+## Go example formatting
+
+- Every Go example and test should use standard `gofmt` formatting before submission.
+- Prefer readable multi-line implementations over compressed one-line functions in teaching code, even when `gofmt` would accept the one-line form.
+- Run `gofmt -w examples/workqueue` after editing the workqueue examples; GitHub CI enforces `gofmt -l examples/workqueue`.
+
 ## Other guidelines
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md). Prefer correct, runnable Go examples, clear invariants, and public Kubernetes references. Educational examples must be distinguished from production `client-go` behavior.
