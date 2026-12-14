@@ -22,7 +22,7 @@ See [BOOK_PLAN.md](BOOK_PLAN.md) for the intended audience, multi-part chapter o
 | [02](chapters/02-informers-and-caching/README.md) | Kubernetes informers and caching | Draft published |
 | 03 | Controller and reconciliation patterns | Planned |
 | 04 | Kubernetes API machinery | Planned |
-| 05 | Control plane system design | Planned |
+| [05](chapters/05-control-plane-system-design/README.md) | Control plane system design | Draft in progress |
 
 ## Chapter 1: Workqueue
 
