@@ -28,7 +28,7 @@ See [BOOK_PLAN.md](BOOK_PLAN.md) for the intended audience, multi-part chapter o
 
 Start with [controller fundamentals](chapters/01-kubernetes-workqueue/01-controller-fundamentals.md), then follow the [progressive workqueue tutorial](chapters/01-kubernetes-workqueue/02-concurrent-queue.md) from basic FIFO through concurrency, deduplication, processing, and shutdown. Each section links to its independently runnable Go stage; the [consolidated reference](examples/workqueue/workqueue.go) is for comparison afterward.
 
-If Go concurrency tests are unfamiliar, start with [Chapter 1's testing walkthrough](chapters/01-kubernetes-workqueue/05-understanding-go-tests.md), which explains the existing tests line by line.
+If Go concurrency tests are unfamiliar, start with [Chapter 1's testing walkthrough](chapters/01-kubernetes-workqueue/05-understanding-go-tests.md), which explains the existing tests line by line. Continue with [rate-limited retries and token buckets](chapters/01-kubernetes-workqueue/06-rate-limited-workqueue.md), then optionally try the [sliding-window exercise](chapters/01-kubernetes-workqueue/07-sliding-window-exercise.md).
 
 Run the examples:
 

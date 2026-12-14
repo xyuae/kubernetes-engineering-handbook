@@ -34,7 +34,7 @@ This is **not** a Kubernetes operations certification guide, a replacement for u
 
 | Chapter | Working title | Build / exercise | Status |
 | --- | --- | --- | --- |
-| 1 | Workqueues and delayed reconciliation | Concurrent FIFO → dirty/processing sets → graceful shutdown → `AddAfter` → retries | [Ch. 1](chapters/01-kubernetes-workqueue/README.md) underway; delayed scheduler in PR #3 |
+| 1 | Workqueues and delayed reconciliation | Concurrent FIFO → dirty/processing sets → graceful shutdown → `AddAfter` → retries | [Ch. 1](chapters/01-kubernetes-workqueue/README.md) runnable stages and retry lessons available; technical review pending |
 | 2 | Informers, LIST/WATCH, and local caches | Simplified watch-driven cache; cache consistency and ownership | [Ch. 2](chapters/02-informers-and-caching/README.md) draft exists |
 | 3 | Building a reconciliation controller | Desired vs actual state, idempotency, finalizers, retries, status | Planned |
 | 4 | Kubernetes API interactions | resourceVersion, optimistic concurrency, PATCH, watches, admission, CRDs | Planned |
@@ -120,10 +120,10 @@ Use **Draft**, **Runnable draft**, **Reviewed**, and **Complete** as internal co
 
 **Priority A — Finish the current work:**
 
-- Review and merge [PR #3](https://github.com/xyuae/kubernetes-engineering-handbook/pull/3): delayed scheduler, tests, and NVKE nodepool case study.
+- Review Chapter 1's independent Stage 6 delayed scheduler, Stage 7 per-key backoff, Stage 8 shared token bucket, and their tests.
 - Confirm the delayed example's shutdown policy, duplicate-deadline behavior, and race tests.
-- Implement rate-limited retry and `Forget` with exponential backoff, cap, and reset tests.
-- Show a minimal worker loop calling `reconcile`, `AddRateLimited`, `Forget`, and `Done`.
+- Review rate-limited retries and `Forget` with exponential backoff, cap, and reset tests.
+- Review the worker-loop example calling `reconcile`, `AddRateLimited`, `Forget`, and `Done`, then add coverage for cancellation and memory-pressure scenarios.
 
 **Priority B — Make the tutorial cohesive:**
 
