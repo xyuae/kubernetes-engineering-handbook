@@ -10,6 +10,130 @@ In the upstream `Controller.Reconcile` method, a specific `db.ErrControlPlaneMut
 
 Reference: [NVKE nodepool controller.go](https://github.com/dsx-ai-factory/nvke/blob/main/controller/internal/controllers/nodepool/controller.go) (look for `ErrControlPlaneMutationBlocked` and `RequeueAfter`).
 
+## Read the actual NVKE code, one decision at a time
+
+The small snippets below come from [NVKE's NodePool controller at a pinned upstream revision](https://github.com/dsx-ai-factory/nvke/blob/e08fa0ceed5980329a8645e5a492aa025e8f1e0f/controller/internal/controllers/nodepool/controller.go#L45-L107) (Apache-2.0). They are **excerpts**, not standalone Go programs: method receivers, dependencies, and error handling around the snippets are omitted. Follow the line links for the complete, compilable implementation.
+
+### Step 1 — Turn a node change into a NodePool reconciliation
+
+NVKE's manager setup registers both a NodePool source and a Node source. A Node event is mapped to the **owning NodePool key**, not treated as an instruction to reconcile an arbitrary node in the NodePool controller.
+
+**Actual NVKE excerpt — node-to-pool mapping** ([lines 55–60](https://github.com/dsx-ai-factory/nvke/blob/e08fa0ceed5980329a8645e5a492aa025e8f1e0f/controller/internal/controllers/nodepool/controller.go#L55-L60)):
+
+```go
+if node.NodePoolID == uuid.Nil {
+    return nil, nil
+}
+return []dbreconcile.Key{dbreconcile.NodePoolKey(node.NodePoolID)}, nil
+```
+
+The two corresponding sources are [`NewNodePoolSource` and `NewNodeSource`](https://github.com/dsx-ai-factory/nvke/blob/e08fa0ceed5980329a8645e5a492aa025e8f1e0f/controller/internal/controllers/nodepool/controller.go#L45-L53). This is the same fundamental idea as our [workqueue's `Add(key)`](../../examples/workqueue/workqueue.go): enqueue a **resource identity** so a controller can read current state later. It does **not** prove that NVKE stores keys in the same `dirty` and `processing` maps that we built.
+
+**Question:** A Node has no NodePoolID. Which NodePool key does the mapper emit?
+
+<details>
+<summary>Show suggested answer</summary>
+
+None. The function returns `nil, nil`. There is no parent NodePool to reconcile from this Node event. This is different from returning an error, which would mean the mapping operation itself failed.
+
+</details>
+
+### Step 2 — A blocked mutation becomes a delayed retry
+
+The NodePool controller reads current database state inside `RunInTx`. For a control-plane pool it locks the parent cluster and checks whether a mutation is temporarily blocked. Outside the transaction, it treats the recognized blocked condition differently from an ordinary error.
+
+**Actual NVKE excerpt — the retry decision** ([lines 103–106](https://github.com/dsx-ai-factory/nvke/blob/e08fa0ceed5980329a8645e5a492aa025e8f1e0f/controller/internal/controllers/nodepool/controller.go#L103-L106)):
+
+```go
+if errors.Is(err, db.ErrControlPlaneMutationBlocked) {
+    return reconcile.Result{RequeueAfter: 30 * time.Second}, nil
+}
+return reconcile.Result{}, err
+```
+
+The error originates from the [cluster mutation guard](https://github.com/dsx-ai-factory/nvke/blob/e08fa0ceed5980329a8645e5a492aa025e8f1e0f/controller/internal/controllers/nodepool/controller.go#L83-L90), and the transaction wraps [`reconcileNodePool`](https://github.com/dsx-ai-factory/nvke/blob/e08fa0ceed5980329a8645e5a492aa025e8f1e0f/controller/internal/controllers/nodepool/controller.go#L92-L102). The returned `nil` error on the delayed path is important: the reconciler deliberately asks its framework to retry later instead of returning the blocked condition as an unhandled failure.
+
+**Compare to our educational workqueue** ([`AddAfter`](../../examples/workqueue/delayed.go)):
+
+```go
+q.AddAfter("nodepool-123", 30*time.Second)
+```
+
+That one-line call is **our analogy**, not an NVKE call site. NVKE returns a controller-runtime `reconcile.Result` rather than calling our queue. The caller decides *when* to retry; the framework handles *how* to schedule it.
+
+**Question:** Would replacing the delayed return with `return reconcile.Result{}, err` preserve the same retry behavior?
+
+<details>
+<summary>Show suggested answer</summary>
+
+No. Returning a non-nil error asks the reconciliation framework to handle a failure according to its error/retry policy, whereas `RequeueAfter` with a nil error explicitly requests a retry after the selected delay. The exact scheduling/backoff semantics are the framework's responsibility, not defined by this NodePool function.
+
+</details>
+
+### Step 3 — Reconcile desired state without over-provisioning
+
+A controller must calculate new desired state from objects that **already exist**, not blindly create the full requested capacity again. During a NodeSet migration, NVKE counts nodes still attached to non-current NodeSets. It allows a bounded surge and calculates the target for the current NodeSet.
+
+**Actual NVKE excerpts — core arithmetic** ([lines 188–211](https://github.com/dsx-ai-factory/nvke/blob/e08fa0ceed5980329a8645e5a492aa025e8f1e0f/controller/internal/controllers/nodepool/controller.go#L188-L211)):
+
+```go
+surgeNodes := min(nodePool.MaxSurge, nodesInNonCurrentNodeSets)
+```
+
+```go
+currentNodeSetDesiredCount := max(0, nodePool.DesiredCount-nodesInNonCurrentNodeSets+surgeNodes)
+currentNodeSetDesiredCount = min(currentNodeSetDesiredCount, nodePool.DesiredCount)
+```
+
+**Important context:** The upstream code also disables control-plane surge in certain cases when a control-plane VIP is missing; see [lines 192–195](https://github.com/dsx-ai-factory/nvke/blob/e08fa0ceed5980329a8645e5a492aa025e8f1e0f/controller/internal/controllers/nodepool/controller.go#L192-L195). The formula alone is *not* the full rollout policy. NVKE then only updates the NodeSet when its desired count differs from the calculated target ([lines 213–220](https://github.com/dsx-ai-factory/nvke/blob/e08fa0ceed5980329a8645e5a492aa025e8f1e0f/controller/internal/controllers/nodepool/controller.go#L213-L220)).
+
+For a concrete example, assume a NodePool desires **6 nodes**, **2 nodes** still belong to older NodeSets, and `MaxSurge = 1`. With surge permitted, the current NodeSet target is `6 - 2 + min(1, 2) = 5`. When those two old nodes disappear, the target becomes `6`. This is a **worked example of the formula**, not a claim about any running NVIDIA cluster.
+
+**Question:** With `DesiredCount = 6`, 2 old nodes, and `MaxSurge = 1`, why is the current NodeSet target 5 rather than 6?
+
+<details>
+<summary>Show suggested answer</summary>
+
+Two nodes already exist outside the current NodeSet and must still count toward capacity. One additional node is permitted as surge while replacing them, so `6 - 2 + 1 = 5`. Targeting 6 immediately would ignore old nodes and exceed the desired-plus-allowed-surge capacity. The production code also applies the final cap and control-plane safety conditions.
+
+</details>
+
+### Step 4 — Make unchanged desired state a no-op
+
+A reconciliation often runs more than once, even when the underlying desired state has not changed. NVKE checks whether the NodePool needs a new NodeSet before constructing one.
+
+**Actual NVKE excerpt** ([lines 234–237](https://github.com/dsx-ai-factory/nvke/blob/e08fa0ceed5980329a8645e5a492aa025e8f1e0f/controller/internal/controllers/nodepool/controller.go#L234-L237)):
+
+```go
+if !db.NodePoolNeedsNewNodeSet(nodePool, currentNodeSet) {
+    return nodePool, currentNodeSet, nil
+}
+```
+
+This early return illustrates **idempotent reconciliation at the decision boundary**: do nothing when the current resource already matches the relevant specification. The rest of the function obtains a provider client and builds a new NodeSet only when needed ([lines 239–247](https://github.com/dsx-ai-factory/nvke/blob/e08fa0ceed5980329a8645e5a492aa025e8f1e0f/controller/internal/controllers/nodepool/controller.go#L239-L247)). Whether *all* downstream effects are safe to retry requires examining the full transactional and provider implementations; this small guard alone is not a complete idempotency proof.
+
+**Question:** Why is a no-change guard especially valuable when a controller can be requeued by multiple event sources?
+
+<details>
+<summary>Show suggested answer</summary>
+
+Different Node and NodePool events can cause repeated reconciliations for the same parent key. Checking whether the desired state already matches before creating a new NodeSet avoids unnecessary writes and extra provisioning work. Correctness still depends on transaction isolation and any external side effects, but the guard makes repeated no-change reconciliations inexpensive.
+
+</details>
+
+### Put the concepts together
+
+```text
+Node or NodePool event
+    → map event to NodePool key
+    → reconcile latest database state
+       ├── mutation blocked → RequeueAfter(30 seconds)
+       ├── no relevant change → return with no NodeSet replacement
+       └── desired state differs → calculate and persist target NodeSet state
+```
+
+The branches are simplified teaching paths, not a complete NVKE control-flow diagram. Readers can now compare **key mapping**, **delayed retry**, **desired-state calculations**, and **no-op reconciliation** against the queue and controller patterns introduced earlier in the book.
+
 ## A simplified flow
 
 ```mermaid
