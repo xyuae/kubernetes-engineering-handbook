@@ -2,6 +2,8 @@
 
 ## Fleet management workshop (draft)
 
+Read the [complete staff-level model interview](01-staff-level-fleet-design.md) for ten example answers, multi-tenant protection, upgrade orchestration, observability and a reusable answer framework.
+
 Design a platform for 10,000 clusters, one million worker nodes, 20 regions and 500 tenants. Support cluster creation/deletion, node pool scaling, upgrades and operation tracking. Target 99.99% management API availability, regional isolation and independent workload execution. These are hypothetical interview requirements, not production measurements.
 
 ### 5.1 Establish boundaries
@@ -100,7 +102,7 @@ Use exponential backoff and jitter, durable intent, provider correlation metadat
 - Do not claim fencing works without enforcement at the mutation boundary.
 - Do not promise exactly-once external execution without sufficient downstream guarantees.
 
-### 5.8 Next workshop exercises (not yet covered)
+### 5.8 Practice exercises (model answers available, interactive practice pending)
 
 1. Multi-tenant protection across 20 API replicas and 200 workers: distributed admission, fair execution, database protection and spare capacity.
 2. Fleet upgrade orchestration: canaries, disruption budgets, rollout pause and rollback.
