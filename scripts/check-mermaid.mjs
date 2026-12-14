@@ -3,8 +3,15 @@
 // No browser, Chromium, or diagram rendering is required.
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import mermaid from 'mermaid';
+import { JSDOM } from 'jsdom';
 
+// Mermaid's flowchart parser calls DOMPurify, which needs a DOM during import.
+// Initialize a small jsdom window before loading Mermaid; no browser renderer
+// or Chromium is required for syntax parsing.
+const dom = new JSDOM('<!doctype html><html><body></body></html>');
+globalThis.window = dom.window;
+globalThis.document = dom.window.document;
+const { default: mermaid } = await import('mermaid');
 mermaid.initialize({ startOnLoad: false });
 
 const root = process.cwd();
